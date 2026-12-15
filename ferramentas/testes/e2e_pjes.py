@@ -165,7 +165,15 @@ s,r=call("POST","/api/escala/vagas",{"data":iso(amanha),"turno":"NOITE","tipo":"
 s,r=call("GET","/api/portal/vagas",tok=TP[3]); ok("vaga oculta ate ativar", not any(v["id"]==vg for v in r["data"]))
 s,r=call("PUT","/api/escala/vagas/ativacao",{"data":iso(amanha),"ativa":True},tok=T); ok("ativa vagas", r["data"]>=1)
 s,r=call("GET","/api/portal/vagas",tok=TP[3]); ok("policial ve a vaga", any(v["id"]==vg for v in r["data"]))
+s,r=call("GET",f"/api/portal/escala-publicada?data={iso(amanha)}",tok=TP[1])  # aquece o cache da escala publicada
 s,r=call("POST",f"/api/portal/vagas/{vg}/assumir",tok=TP[3]); ok("policial assume a vaga", r["success"], r.get("message"))
+s,r=call("GET",f"/api/portal/escala-publicada?data={iso(amanha)}",tok=TP[1]); evp=[c for c in r["data"]["custodias"] if c["custodiaId"]==ce][0]
+ok("vaga assumida aparece na hora na escala do portal (cache invalidado)", any(x["servidorId"]==P[3]["id"] for x in evp["noite"]))
+s,r=call("GET",f"/api/portal/escala-publicada?data={iso(amanha)}",tok=TP[1]); ok("escala publicada servida (cache)", any(c["custodiaId"]==ce for c in r["data"]["custodias"]))
+s,r=call("DELETE",f"/api/escala/publicacoes?data={iso(amanha)}&tipo=CUSTODIA",tok=T); ok("despublica a escala", r["success"], r.get("message"))
+s,r=call("GET",f"/api/portal/escala-publicada?data={iso(amanha)}",tok=TP[1]); ok("despublicada some na hora do portal", r["data"]["custodias"]==[])
+s,r=call("POST","/api/escala/publicacoes",{"data":iso(amanha),"tipos":["CUSTODIA"]},tok=T)
+s,r=call("GET",f"/api/portal/escala-publicada?data={iso(amanha)}",tok=TP[1]); ok("republicada volta na hora", any(c["custodiaId"]==ce for c in r["data"]["custodias"]))
 s,r=call("POST",f"/api/portal/vagas/{vg}/assumir",tok=TP[2]); ok("vaga ja assumida", s==400)
 s,r=call("GET",f"/api/escala/dia?data={iso(amanha)}",tok=T); ev=[c for c in r["data"]["custodias"] if c["custodiaId"]==ce][0]
 ok("vaga assumida aparece como emergencial", any(x["servidorId"]==P[3]["id"] and x["emergencial"] for x in ev["noite"]))
@@ -351,6 +359,15 @@ s,r=call("GET",f"/api/sobreaviso/informativo?mes={iso(pm4)}",tok=T); ok("dia lim
 s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(hoje),"dias":[{"data":iso(hoje),"responsavel":" ","telefone":None}]},tok=T); ok("dia com ocorrencias nao fica sem plantonista", s==400 and "ocorr" in r["message"], r.get("message"))
 s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(hoje),"dias":[{"data":iso(hoje),"responsavel":"PP Outro","telefone":"81 1"}]},tok=T)
 s,r=call("GET",f"/api/sobreaviso?de={iso(hoje)}&ate={iso(hoje)}",tok=T); ok("troca de plantonista mantem as ocorrencias", r["data"][0]["responsavel"]=="PP Outro" and r["data"][0]["ocorrencias"].startswith("22h"))
+# ======================= Fase 5: cache da escala publicada e compressão =======================
+def cabecalhos(m, p, body=None, tok=None):
+    rq = urllib.request.Request(B + p, method=m, data=json.dumps(body).encode() if body is not None else None,
+        headers={"Content-Type": "application/json", "Accept-Encoding": "gzip", **({"Authorization": "Bearer " + tok} if tok else {})})
+    try:
+        with urllib.request.urlopen(rq, timeout=60) as x: return x.headers
+    except urllib.error.HTTPError as e: return e.headers
+ok("GET comprimido", cabecalhos("GET",f"/api/portal/escala-publicada?data={iso(amanha)}",tok=TP[3]).get("Content-Encoding")=="gzip")
+ok("login nao e comprimido", cabecalhos("POST","/api/portal/login",{"cpf":"00000000000","senha":"x"}).get("Content-Encoding") is None)
 s,r=call("DELETE",f"/api/usuarios/{oid}",tok=T); ok("exclui operador", r["success"])
 s,r=call("DELETE",f"/api/cadastros/locais/{hid}",tok=T); ok("exclui hospital", r["success"])
 print("FALHAS:", falhas); sys.exit(1 if falhas else 0)

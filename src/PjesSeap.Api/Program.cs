@@ -1,9 +1,12 @@
 // PJES SEAP (Central de Custódia): mesmo banco, usuários, auditoria e telas comuns das Diárias (Seap.Compartilhado
 // e src/Seap.Web). Publicado em pjes.seap.pe.gov.br -> servidor:4445.
+using System.Diagnostics;
+using System.IO.Compression;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using PjesSeap.Api.Dados;
@@ -27,9 +30,13 @@ builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("JwtSett
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IUsuarioAtual, UsuarioAtualHttp>();
 builder.Services.AddScoped(sp => new AuditoriaInterceptor(sp.GetRequiredService<IUsuarioAtual>(), PjesContext.Modulo));
+// Cache curto da escala publicada (pico das 16h), invalidado a cada gravação que muda a escala.
+builder.Services.AddMemoryCache(o => o.SizeLimit = 1000);
+builder.Services.AddSingleton<CacheEscala>();
+builder.Services.AddScoped<CacheEscalaInterceptor>();
 builder.Services.AddDbContext<PjesContext>((sp, o) => o
     .UseNpgsql(connectionString)
-    .AddInterceptors(sp.GetRequiredService<AuditoriaInterceptor>()));
+    .AddInterceptors(sp.GetRequiredService<AuditoriaInterceptor>(), sp.GetRequiredService<CacheEscalaInterceptor>()));
 
 // ---- Serviços ----
 builder.Services.AddSingleton<TokenService>();
@@ -81,7 +88,11 @@ builder.Services.AddAuthorization(PjesSeap.Api.Controllers.PoliticasPjes.Registr
 //   operadora do celular). O limite por IP é largo e serve só contra varredura; a proteção por conta é o bloqueio de
 //   15 minutos depois de 5 senhas erradas (AcessoPolicialService). O primeiro acesso, que confere dados pessoais,
 //   fica no meio-termo.
+//   Os valores podem ser trocados em LimitesPorIp (appsettings ou variável de ambiente), sem nova versão.
 var limitesPorIp = new Dictionary<string, int> { ["login"] = 10, ["senha"] = 10, ["login-portal"] = 120, ["primeiro-acesso"] = 30 };
+var chavesLimite = new Dictionary<string, string> { ["Login"] = "login", ["Senha"] = "senha", ["LoginPortal"] = "login-portal", ["PrimeiroAcesso"] = "primeiro-acesso" };
+foreach (var (chave, politica) in chavesLimite)
+    if (builder.Configuration.GetValue<int?>($"LimitesPorIp:{chave}") is int valor && valor > 0) limitesPorIp[politica] = valor;
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -91,6 +102,17 @@ builder.Services.AddRateLimiter(o =>
             _ => new FixedWindowRateLimiterOptions { PermitLimit = limite, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
+// Compressão das respostas (o pacote do portal e o JSON da escala encolhem ~5x no celular). Só em GET: as respostas
+// de login e de troca de senha, que refletem dados enviados junto com o token, não são comprimidas (BREACH).
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.Providers.Add<BrotliCompressionProvider>();
+    o.Providers.Add<GzipCompressionProvider>();
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+
 var app = builder.Build();
 
 // Atrás do gateway: confia em X-Forwarded-* só do loopback e dos IPs de Proxy:IpsConfiaveis.
@@ -99,8 +121,26 @@ foreach (var ip in app.Configuration.GetSection("Proxy:IpsConfiaveis").Get<strin
     forwarded.KnownProxies.Add(System.Net.IPAddress.Parse(ip));
 app.UseForwardedHeaders(forwarded);
 
+// Monitoramento do pico: requisição acima de Monitoramento:RequisicaoLentaMs (padrão 2 s) vai para o log como aviso.
+var lentaMs = app.Configuration.GetValue("Monitoramento:RequisicaoLentaMs", 2000);
+var logLentas = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("PjesSeap.Desempenho");
+app.Use(async (ctx, next) =>
+{
+    var t = Stopwatch.GetTimestamp();
+    await next();
+    var ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    if (ms >= lentaMs)
+        logLentas.LogWarning("Requisição lenta: {Ms:F0} ms {Metodo} {Caminho} -> {Status}", ms, ctx.Request.Method, ctx.Request.Path, ctx.Response.StatusCode);
+});
+
+app.UseWhen(ctx => HttpMethods.IsGet(ctx.Request.Method), b => b.UseResponseCompression());
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// Arquivos de /assets têm hash no nome (build do Vite): o navegador guarda por um ano. O index.html é sempre conferido.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = c => c.Context.Response.Headers.CacheControl =
+        c.Context.Request.Path.StartsWithSegments("/assets") ? "public, max-age=31536000, immutable" : "no-cache"
+});
 app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();

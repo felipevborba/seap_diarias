@@ -27,9 +27,11 @@ public class PortalService
     private readonly EscalaService _escala;
     private readonly CustodiasService _custodias;
     private readonly ParametrosPjes _p;
+    private readonly CacheEscala _cache;
 
-    public PortalService(PjesContext db, EscalaService escala, CustodiasService custodias, IOptions<ParametrosPjes> p)
+    public PortalService(PjesContext db, EscalaService escala, CustodiasService custodias, IOptions<ParametrosPjes> p, CacheEscala cache)
     {
+        _cache = cache;
         _db = db;
         _escala = escala;
         _custodias = custodias;
@@ -158,7 +160,8 @@ public class PortalService
     public async Task<DiaEscalaDto> EscalaPublicadaAsync(int servidorId, DateOnly data)
     {
         await AcessoAsync(servidorId);
-        return await _escala.DiaAsync(data, somentePublicada: true);
+        // Igual para todos os policiais: às 16h centenas pedem a mesma data (ver CacheEscala).
+        return await _cache.ObterAsync($"escala-publicada:{data:yyyy-MM-dd}", () => _escala.DiaAsync(data, somentePublicada: true));
     }
 
     public async Task<List<EscalaItemDto>> VagasAsync(int servidorId)
@@ -183,6 +186,8 @@ public class PortalService
             .ExecuteUpdateAsync(u => u.SetProperty(e => e.ServidorId, servidorId).SetProperty(e => e.AssumidaEm, DateTime.UtcNow)
                 .SetProperty(e => e.AlteradoEm, DateTime.UtcNow).SetProperty(e => e.AlteradoPor, nome));
         if (n == 0) throw new RegraNegocioException("Outro policial assumiu esta vaga antes de você.");
+        _cache.Invalidar(); // atualização direta no banco: não passa pelo interceptor
+
     }
 
     // ------------------------------------------------------------------ custódia em andamento
