@@ -201,7 +201,9 @@ public class RelatoriosService
                                                       && !_db.Policiais.Any(p => p.ServidorId == e.ServidorId && p.ServicoOrdinario));
         if (filtroMods.Count > 0) q = q.Where(e => filtroMods.Contains(e.Tipo));
         var brutas = await q.Select(e => new LinhaG(e.Id, e.Data, e.Turno, e.Tipo, e.ServidorId!.Value, e.Servidor!.Nome, e.Servidor.Matricula,
-                e.UnidadeId, e.Custodia != null ? e.Custodia.Detento.UnidadeId : null, e.Servidor.UnidadeId,
+                // Reforço do legado pode trazer só o local do tipo UNIDADE (006_locais_legado), ligado à unidade da Carteira.
+                e.UnidadeId ?? (e.Tipo == TiposEvento.Reforco && e.Local != null ? e.Local.UnidadeId : null),
+                e.Custodia != null ? e.Custodia.Detento.UnidadeId : null, e.Servidor.UnidadeId,
                 e.Local != null ? e.Local.Sigla ?? e.Local.Nome : null, e.Custodia != null ? e.Custodia.Detento.Nome : null, e.Motivo))
             .ToListAsync();
 
