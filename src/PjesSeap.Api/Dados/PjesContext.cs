@@ -48,6 +48,8 @@ public class PjesContext : DbContext, IContextoSeap
     public DbSet<Cota> Cotas => Set<Cota>();
     public DbSet<TetoMensal> TetosMensais => Set<TetoMensal>();
     public DbSet<Aviso> Avisos => Set<Aviso>();
+    public DbSet<Modalidade> Modalidades => Set<Modalidade>();
+    public DbSet<ValorPjes> Valores => Set<ValorPjes>();
     public DbSet<Sobreaviso> Sobreavisos => Set<Sobreaviso>();
     public DbSet<PoliciaPenal> PoliciaisPenais => Set<PoliciaPenal>();
 
@@ -122,6 +124,17 @@ public class PjesContext : DbContext, IContextoSeap
         {
             e.ToTable("teto_mensal", Schema);
             e.HasKey(x => x.Mes);
+        });
+
+        mb.Entity<Modalidade>(e =>
+        {
+            e.ToTable("modalidade", Schema);
+            e.HasKey(x => x.Codigo);
+        });
+        mb.Entity<ValorPjes>(e =>
+        {
+            e.ToTable("valor", Schema);
+            e.Property(x => x.Valor).HasPrecision(10, 2);
         });
 
         mb.Entity<Aviso>().ToTable("aviso", Schema);

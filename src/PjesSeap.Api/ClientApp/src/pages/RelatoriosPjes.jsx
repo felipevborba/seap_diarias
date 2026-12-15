@@ -3,7 +3,8 @@ import api from '@seap/api';
 import { Alerta, CabecalhoPagina, Carregando, Icone, Vazio, useAviso } from '@seap/components/ui';
 import CampoData from '@seap/components/ui/CampoData';
 import { fmtData } from '@seap/lib/formato';
-import { SeloEscala, TIPOS_EVENTO, descreverEvento, fimMesIso, inicioMesIso, isoMais, rotuloPlantao, rotuloTurno } from '../lib/custodia';
+import { useModalidades } from '../lib/modalidades';
+import { SeloEscala, descreverEvento, fimMesIso, inicioMesIso, isoMais, rotuloPlantao, rotuloTurno } from '../lib/custodia';
 import { SeletorMes, mesDe, mesIso } from './Cotas';
 
 const RELATORIOS = [
@@ -13,6 +14,7 @@ const RELATORIOS = [
 ];
 
 export default function RelatoriosPjes() {
+  const modalidades = useModalidades();
   const avisar = useAviso();
   const [mes, setMes] = useState(mesDe(inicioMesIso()));
   const [baixando, setBaixando] = useState('');
@@ -75,7 +77,7 @@ export default function RelatoriosPjes() {
           <label className="flex flex-col gap-1.5"><span className="rotulo">De</span><CampoData value={filtro.de} onChange={set('de')} /></label>
           <label className="flex flex-col gap-1.5"><span className="rotulo">Até</span><CampoData value={filtro.ate} min={filtro.de} onChange={set('ate')} /></label>
           <label className="flex flex-col gap-1.5"><span className="rotulo">Tipo</span>
-            <select className="campo" value={filtro.tipo} onChange={set('tipo')}><option value="">Todos</option>{Object.entries(TIPOS_EVENTO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}<option value="FISCALIZACAO">Fiscalização</option></select></label>
+            <select className="campo" value={filtro.tipo} onChange={set('tipo')}><option value="">Todos</option>{modalidades.map((m) => <option key={m.codigo} value={m.codigo}>{m.nome}{m.ativa ? '' : ' (desativada)'}</option>)}</select></label>
           <label className="inline-flex items-center gap-2 lg:col-span-4"><input type="checkbox" checked={filtro.incluirNaoRealizadas} onChange={set('incluirNaoRealizadas')} /> Incluir substituídos, faltas e retirados</label>
           <button type="submit" className="btn-primario lg:col-span-2" disabled={consultando}><Icone nome="search" /> Consultar</button>
         </form>

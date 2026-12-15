@@ -45,9 +45,11 @@ export function SeloEscala({ item }) {
 }
 
 /** Descrição curta do evento de uma linha de escala (custódia, apresentação ou reforço). */
-export const descreverEvento = (e) => (e.tipo === 'REFORCO'
-  ? `Reforço · ${e.unidade || ''}`
-  : `${TIPOS_EVENTO[e.tipo]} · ${e.localSigla || e.local || ''}${e.detento ? ` · ${e.detento}` : ''}`);
+export const descreverEvento = (e) => {
+  if (e.tipo === 'REFORCO') return `Reforço · ${e.unidade || ''}`;
+  if (!TIPOS_EVENTO[e.tipo]) return `${e.modalidade || e.tipo}${e.motivo ? ` · ${e.motivo}` : ''}`;
+  return `${TIPOS_EVENTO[e.tipo]} · ${e.localSigla || e.local || ''}${e.detento ? ` · ${e.detento}` : ''}`;
+};
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const isoMais = (dias) => { const d = new Date(); d.setDate(d.getDate() + dias); return iso(d); };

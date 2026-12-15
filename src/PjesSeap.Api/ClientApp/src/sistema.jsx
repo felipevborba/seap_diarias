@@ -38,7 +38,7 @@ export const SISTEMA = {
     { para: '/reforcos', icone: 'group_add', rotulo: 'Reforços', perfis: CENTRAL },
     { para: '/cotas', icone: 'request_quote', rotulo: 'Cotas e teto', perfis: CENTRAL },
     { para: '/controle-datas', icone: 'event_note', rotulo: 'Controle de datas', perfis: CENTRAL },
-    { para: '/fiscalizacao', icone: 'policy', rotulo: 'Fiscalização', perfis: CENTRAL },
+    { para: '/fiscalizacao', icone: 'policy', rotulo: 'Fiscalização e outros', perfis: CENTRAL },
     { para: '/relatorios', icone: 'summarize', rotulo: 'Relatórios', perfis: CENTRAL },
     { secao: 'Comunicação', perfis: CENTRAL },
     { para: '/avisos', icone: 'campaign', rotulo: 'Avisos', perfis: CENTRAL },
@@ -49,6 +49,7 @@ export const SISTEMA = {
     { para: '/detentos', icone: 'person_search', rotulo: 'Detentos', perfis: CENTRAL },
     { para: '/locais', icone: 'domain', rotulo: 'Hospitais e fóruns', perfis: CENTRAL },
     { para: '/regioes', icone: 'map', rotulo: 'Regiões de atuação', perfis: CENTRAL },
+    { para: '/modalidades', icone: 'payments', rotulo: 'Modalidades e valores', perfis: CENTRAL },
     { secao: 'Administração', perfis: ['ADMIN'] },
     { para: '/usuarios', icone: 'group', rotulo: 'Usuários e Acessos', perfis: ['ADMIN'] },
     { para: '/auditoria', icone: 'history', rotulo: 'Auditoria', perfis: ['ADMIN'] },
@@ -69,7 +70,7 @@ export const SISTEMA = {
   outrosPerfis: [{ valor: 'POLICIAL', rotulo: 'Policial penal' }, { valor: 'SUPERVISOR', rotulo: 'Supervisor da unidade' }],
   auditoria: {
     entidades: {
-      escala: 'Escala', aviso: 'Aviso', sobreaviso: 'Sobreaviso', disponibilidade: 'Disponibilidade', publicacao: 'Publicação da escala', cota: 'Cota', teto_mensal: 'Teto mensal',
+      escala: 'Escala', aviso: 'Aviso', sobreaviso: 'Sobreaviso', disponibilidade: 'Disponibilidade', publicacao: 'Publicação da escala', cota: 'Cota', teto_mensal: 'Teto mensal', modalidade: 'Modalidade', valor: 'Valor do PJES',
       custodia: 'Custódia', detento: 'Detento', policial: 'Policial (PJES)', bloqueio: 'Bloqueio',
       regiao: 'Região de atuação', local: 'Hospital ou fórum', usuario_perfil: 'Acesso de usuário', usuario: 'Usuário',
     },

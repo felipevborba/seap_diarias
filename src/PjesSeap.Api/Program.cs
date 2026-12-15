@@ -43,6 +43,7 @@ builder.Services.AddScoped<AcessoPolicialService>();
 builder.Services.AddScoped<PortalService>();
 builder.Services.AddScoped<RelatoriosService>();
 builder.Services.AddScoped<ComunicacaoService>();
+builder.Services.AddScoped<ModalidadesService>();
 builder.Services.Configure<PjesSeap.Api.Modelos.ParametrosPjes>(builder.Configuration.GetSection("Pjes"));
 
 // Constraints com mensagem própria (a validação do serviço vem antes; o banco garante).

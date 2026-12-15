@@ -145,6 +145,8 @@ public class CotasService
         if (unidadePermitida.HasValue && req.UnidadeId != unidadePermitida) throw new RegraNegocioException("Você só lança reforços da sua unidade.");
         if (!Turnos.Todos.Contains(req.Turno)) throw new RegraNegocioException("Turno inválido.");
         if (!TiposReforco.Todos.Contains(req.TipoReforco)) throw new RegraNegocioException("Tipo de reforço inválido.");
+        var modalidade = await _db.Modalidades.AsNoTracking().FirstOrDefaultAsync(m => m.Codigo == TiposEvento.Reforco);
+        if (modalidade is { Ativa: false }) throw new RegraNegocioException($"A modalidade {modalidade.Nome} está desativada. Fale com o administrador do PJES.");
         if (string.IsNullOrWhiteSpace(req.Motivo)) throw new RegraNegocioException("Informe o motivo do reforço.");
         // Supervisor só lança de hoje em diante (pedido da Central, 02/12/2026); a Central pode lançar datas passadas
         // para corrigir. Cancelar continua livre em qualquer data.

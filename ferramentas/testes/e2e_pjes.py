@@ -269,6 +269,32 @@ ok("fiscal no pagamento com a data", any(rw[0]==P[3]["nome"] and rw[7] for rw in
 wb=baixar(f"/api/relatorios/financeiro?mes={iso(hoje)}",T); fin=[row for row in wb["Financeiro"].iter_rows(min_row=5, values_only=True) if row[0] and row[0]!="Total"]
 ok("financeiro soma igual ao painel", sum(rw[11] for rw in fin)==pn["total"], f"{sum(rw[11] for rw in fin)} x {pn['total']}")
 wb=baixar(f"/api/relatorios/cotas?mes={iso(hoje)}",T); ok("relatorio de cotas", wb["Cotas"].max_row>=5)
+# ======================= Fase 2 (ajustes de 02/12/2026): modalidades e valores =======================
+s,r=call("GET","/api/modalidades",tok=T); mods={m["codigo"]:m for m in r["data"]}
+ok("modalidades iniciais com valor de 200", set(mods)=={"CUSTODIA","APRESENTACAO","REFORCO","FISCALIZACAO"} and mods["FISCALIZACAO"]["comportamento"]=="AVULSO" and all(m["valorVigente"]==200 for m in mods.values()), str(list(mods)))
+s,r=call("GET","/api/modalidades",tok=TP[3]); ok("portal le as modalidades", s==200)
+s,r=call("POST","/api/modalidades",{"nome":"Escolta de visita","nomePlural":"Escoltas de visita","ativa":True,"ordem":0},tok=TO); ok("operador nao cria modalidade", s==403, str(s))
+s,r=call("POST","/api/modalidades",{"nome":"Escolta de visita","nomePlural":"Escoltas de visita","ativa":True,"ordem":0},tok=T); ok("admin cria modalidade avulsa", r["success"] and r["data"]=="ESCOLTA_DE_V", str(r.get("data"))); novo=r["data"]
+s,r=call("POST","/api/modalidades",{"nome":"escolta de visita","nomePlural":"x","ativa":True,"ordem":0},tok=T); ok("nome de modalidade repetido recusado", s==400)
+ini_mes=hoje.replace(day=1); prox_mes=(ini_mes+D.timedelta(days=32)).replace(day=1)
+s,r=call("POST","/api/modalidades/valores",{"modalidade":None,"valor":250,"vigenteDesde":iso(ini_mes-D.timedelta(days=1)),"fundamento":"x"},tok=T); ok("valor retroativo a mes fechado recusado", s==400, r.get("message"))
+s,r=call("POST","/api/modalidades/valores",{"modalidade":None,"valor":250,"vigenteDesde":iso(prox_mes),"fundamento":"Decreto de teste"},tok=T); ok("valor geral futuro", r["success"], r.get("message")); vf=r["data"]
+s,r=call("GET","/api/modalidades/valores",tok=T); futuro=[v for v in r["data"] if v["id"]==vf][0]; base=[v for v in r["data"] if v["vigenteDesde"]=="2021-01-01"][0]
+ok("vigencias encadeadas", futuro["excluivel"] and base["vigenteAte"]==iso(prox_mes-D.timedelta(days=1)) and not base["excluivel"])
+s,r=call("DELETE",f"/api/modalidades/valores/{base['id']}",tok=T); ok("valor em vigor nao e excluido", s==400)
+s,r=call("DELETE",f"/api/modalidades/valores/{vf}",tok=T); ok("valor futuro excluido", r["success"])
+s,r=call("POST","/api/modalidades/valores",{"modalidade":novo,"valor":300,"vigenteDesde":iso(ini_mes),"fundamento":None},tok=T); ok("valor proprio da modalidade", r["success"], r.get("message"))
+s,r=call("POST","/api/fiscalizacoes",{"data":iso(hoje),"turno":"NOITE","servidorId":P[4]["id"],"motivo":"Escolta na visita do domingo","modalidade":novo},tok=T); ok("Central lanca PJES da modalidade nova", r["success"], r.get("message"))
+s,r=call("GET",f"/api/fiscalizacoes?mes={iso(hoje)}&modalidade={novo}",tok=T); ok("lista filtrada pela modalidade", len(r["data"])==1 and r["data"][0]["modalidade"]=="Escolta de visita")
+s,r=call("GET",f"/api/portal/escalas?de={iso(ini_mes)}&ate={iso(hoje)}",tok=TP[4]); ok("policial ve o PJES avulso no portal", any(e["tipo"]==novo for e in r["data"]), str([e["tipo"] for e in r["data"]]))
+s,r=call("POST","/api/fiscalizacoes",{"data":iso(hoje),"turno":"DIA","servidorId":P[4]["id"],"motivo":"x","modalidade":"REFORCO"},tok=T); ok("modalidade com regra propria nao e lancada como avulsa", s==400)
+s,r=call("PUT",f"/api/modalidades/{novo}",{"nome":"Escolta de visita","nomePlural":"Escoltas de visita","ativa":False,"ordem":5},tok=T); ok("desativa modalidade", r["success"])
+s,r=call("POST","/api/fiscalizacoes",{"data":iso(hoje),"turno":"DIA","servidorId":P[4]["id"],"motivo":"x","modalidade":novo},tok=T); ok("modalidade desativada nao recebe lancamento", s==400 and "desativada" in r["message"], r.get("message"))
+s,r=call("GET",f"/api/relatorios/painel?mes={iso(hoje)}",tok=T); pn2=r["data"]
+ok("painel com valor pela vigencia", float(pn2["valorTotal"])==200*(pn2["total"]-1)+300 and any(m["rotulo"]=="Escoltas de visita" and m["quantidade"]==1 for m in pn2["porModalidade"]), f'{pn2["valorTotal"]} total={pn2["total"]}')
+wb=baixar(f"/api/relatorios/financeiro?mes={iso(hoje)}",T); ws=wb["Financeiro"]; cab=[c.value for c in ws[4]]
+fin2=[row for row in ws.iter_rows(min_row=5, values_only=True) if row[0] and row[0]!="Total"]
+ok("financeiro com modalidade desativada que teve PJES e valores", "Escoltas de visita" in cab and cab[-2:]==["Valor unitário (R$)","Valor total (R$)"] and float(sum(rw[-1] for rw in fin2))==float(pn2["valorTotal"]), str(cab[-4:]))
 s,r=call("GET",f"/api/relatorios/consulta?prontuario=78{suf}&de={iso(hoje)}&ate={iso(amanha)}",tok=T); ok("consulta por prontuario", any(x["servidorId"]==P[0]["id"] for x in r["data"]), str(len(r["data"])))
 s,r=call("GET",f"/api/relatorios/consulta?de={iso(hoje)}&ate={iso(amanha)}",tok=T); ok("consulta exige prontuario ou policial", s==400)
 s,r=call("GET",f"/api/relatorios/consulta?policial={P[1]['nome'].split()[0]}&de={iso(hoje)}&ate={iso(amanha)}&incluirNaoRealizadas=true",tok=T); ok("consulta por policial mostra a falta", any(x["situacao"]=="FALTA" for x in r["data"]))

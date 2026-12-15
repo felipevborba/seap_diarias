@@ -8,6 +8,7 @@ import { useDados } from '@seap/lib/useDados';
 import { SeloEscala, TURNOS, buscarPolicial, inicioMesIso, rotuloTurno } from '../lib/custodia';
 import { SeletorMes, mesDe, mesIso } from './Cotas';
 import { Ocorrencia } from './Escala';
+import { useModalidades } from '../lib/modalidades';
 
 /** Mural oficial. Central publica e exclui; o policial lê (portal). */
 export function Avisos({ portal = false }) {
@@ -130,13 +131,19 @@ export function Sobreaviso() {
   );
 }
 
-/** Fiscalização das custódias: o fiscal entra na escala como PJES. */
+/**
+ * Fiscalização das custódias e demais modalidades lançadas direto pela Central (criadas em Modalidades e valores):
+ * o policial entra na escala como PJES.
+ */
 export function Fiscalizacoes() {
   const perfil = usePerfil();
+  const avulsas = useModalidades().filter((m) => m.comportamento === 'AVULSO');
+  const [modalidade, setModalidade] = useState('');
+  const varias = avulsas.length > 1;
   const opera = perfil === 'ADMIN' || perfil === 'OPERADOR';
   const avisar = useAviso();
   const [mes, setMes] = useState(mesDe(inicioMesIso()));
-  const { dados, carregando, erro, recarregar } = useDados('/api/fiscalizacoes', { mes: mesIso(mes) });
+  const { dados, carregando, erro, recarregar } = useDados('/api/fiscalizacoes', { mes: mesIso(mes), modalidade });
   const [form, setForm] = useState(null);
   const [erroForm, setErroForm] = useState('');
   const [ocorrencia, setOcorrencia] = useState(null);
@@ -144,7 +151,7 @@ export function Fiscalizacoes() {
   const salvar = async (e) => {
     e.preventDefault();
     if (!form.policial) { setErroForm('Escolha o fiscal.'); return; }
-    const r = await api.post('/api/fiscalizacoes', { data: form.data, turno: form.turno, servidorId: form.policial.id, motivo: form.motivo });
+    const r = await api.post('/api/fiscalizacoes', { data: form.data, turno: form.turno, servidorId: form.policial.id, motivo: form.motivo, modalidade: form.modalidade });
     if (!r.success) { setErroForm(r.message); return; }
     avisar(r.message);
     setForm(null);
@@ -153,19 +160,29 @@ export function Fiscalizacoes() {
 
   return (
     <>
-      <CabecalhoPagina titulo="Fiscalização" subtitulo="Fiscais das custódias por data, com os locais visitados e o resultado. A fiscalização conta como PJES para o fiscal."
-        acoes={opera && <button type="button" className="btn-primario" onClick={() => { setErroForm(''); setForm({ data: hojeIso(), turno: 'DIA', policial: null, motivo: '' }); }}><Icone nome="add" /> Lançar fiscalização</button>} />
-      <div className="cartao p-4 mb-4"><SeletorMes mes={mes} onChange={setMes} /></div>
+      <CabecalhoPagina titulo={varias ? 'Fiscalização e outras modalidades' : 'Fiscalização'}
+        subtitulo={varias ? 'PJES lançados direto pela Central: fiscalização das custódias e as modalidades criadas pela administração.' : 'Fiscais das custódias por data, com os locais visitados e o resultado. A fiscalização conta como PJES para o fiscal.'}
+        acoes={opera && <button type="button" className="btn-primario" onClick={() => { setErroForm(''); setForm({ data: hojeIso(), turno: 'DIA', policial: null, motivo: '', modalidade: modalidade || 'FISCALIZACAO' }); }}><Icone nome="add" /> {varias ? 'Lançar PJES' : 'Lançar fiscalização'}</button>} />
+      <div className="cartao p-4 mb-4 flex flex-wrap items-end gap-4">
+        <SeletorMes mes={mes} onChange={setMes} />
+        {varias && (
+          <label className="flex flex-col gap-1.5"><span className="rotulo">Modalidade</span>
+            <select className="campo !w-64" value={modalidade} onChange={(e) => setModalidade(e.target.value)}>
+              <option value="">Todas</option>{avulsas.map((m) => <option key={m.codigo} value={m.codigo}>{m.nome}{m.ativa ? '' : ' (desativada)'}</option>)}
+            </select></label>
+        )}
+      </div>
       <Alerta className="mb-4">{erro}</Alerta>
       <div className="cartao overflow-hidden">
         {carregando && !dados ? <Carregando /> : !dados?.length ? <Vazio icone="policy" texto="Nenhuma fiscalização neste mês." /> : (
           <table className="tabela">
-            <thead><tr><th>Data</th><th>Turno</th><th>Fiscal</th><th>Locais e resultado</th><th>Situação</th>{opera && <th />}</tr></thead>
+            <thead><tr><th>Data</th><th>Turno</th>{varias && <th>Modalidade</th>}<th>{varias ? 'Policial' : 'Fiscal'}</th><th>{varias ? 'Motivo / resultado' : 'Locais e resultado'}</th><th>Situação</th>{opera && <th />}</tr></thead>
             <tbody>
               {dados.map((f) => (
                 <tr key={f.id} className={f.situacao === 'ESCALADO' ? '' : 'opacity-60'}>
                   <td className="tabular whitespace-nowrap">{fmtData(f.data)}</td>
                   <td>{rotuloTurno(f.turno)}</td>
+                  {varias && <td>{f.modalidade}</td>}
                   <td><span className="font-semibold">{f.policial}</span>{f.matricula && <div className="font-label-md text-label-md text-on-surface-variant">Mat. {f.matricula}</div>}</td>
                   <td className="max-w-lg break-words whitespace-pre-line">{f.motivo}</td>
                   <td><SeloEscala item={f} /></td>
@@ -176,19 +193,26 @@ export function Fiscalizacoes() {
           </table>
         )}
       </div>
-      <Modal aberto={!!form} titulo="Lançar fiscalização" onFechar={() => setForm(null)} largura="max-w-2xl"
+      <Modal aberto={!!form} titulo={varias ? 'Lançar PJES' : 'Lançar fiscalização'} onFechar={() => setForm(null)} largura="max-w-2xl"
         rodape={<><button type="button" className="btn-secundario" onClick={() => setForm(null)}>Cancelar</button><button type="submit" form="form-fisc" className="btn-primario"><Icone nome="save" /> Lançar</button></>}>
         {form && (
           <form id="form-fisc" onSubmit={salvar} className="grid grid-cols-2 gap-form-element-gap">
             <Alerta className="col-span-2">{erroForm}</Alerta>
+            {varias && (
+              <Campo rotulo="Modalidade *" className="col-span-2">
+                <select className="campo" value={form.modalidade} onChange={(e) => setForm({ ...form, modalidade: e.target.value })}>
+                  {avulsas.filter((m) => m.ativa).map((m) => <option key={m.codigo} value={m.codigo}>{m.nome}</option>)}
+                </select>
+              </Campo>
+            )}
             <Campo rotulo="Data *"><CampoData required value={form.data} onChange={(e) => setForm({ ...form, data: e.target.value })} /></Campo>
             <Campo rotulo="Turno *"><select className="campo" value={form.turno} onChange={(e) => setForm({ ...form, turno: e.target.value })}>{TURNOS.map((t) => <option key={t.valor} value={t.valor}>{t.rotulo}</option>)}</select></Campo>
-            <Campo rotulo="Fiscal *" className="col-span-2">
+            <Campo rotulo={form.modalidade === 'FISCALIZACAO' ? 'Fiscal *' : 'Policial *'} className="col-span-2">
               <AutoComplete id="fiscal" valor={form.policial} onSelecionar={(p) => setForm({ ...form, policial: p })} buscar={buscarPolicial()} placeholder="Nome ou matrícula"
                 rotuloSelecionado={(p) => `${p.nome}${p.matricula ? ` · Mat. ${p.matricula}` : ''}`}
                 renderItem={(p) => <div><div className="font-semibold">{p.nome}</div><div className="font-label-md text-label-md text-on-surface-variant">{p.matricula ? `Mat. ${p.matricula}` : ''}{p.unidade ? ` · ${p.unidade}` : ''}</div></div>} />
             </Campo>
-            <Campo rotulo="Locais fiscalizados e resultado *" className="col-span-2"><textarea className="campo min-h-[120px]" required maxLength={1000} value={form.motivo} onChange={(e) => setForm({ ...form, motivo: e.target.value })} placeholder="Ex.: HR e HGV, postos completos; HOF sem o 2º policial na noite" /></Campo>
+            <Campo rotulo={form.modalidade === 'FISCALIZACAO' ? 'Locais fiscalizados e resultado *' : 'Motivo *'} className="col-span-2"><textarea className="campo min-h-[120px]" required maxLength={1000} value={form.motivo} onChange={(e) => setForm({ ...form, motivo: e.target.value })} placeholder="Ex.: HR e HGV, postos completos; HOF sem o 2º policial na noite" /></Campo>
           </form>
         )}
       </Modal>

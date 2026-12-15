@@ -10,7 +10,8 @@ namespace PjesSeap.Api.Servicos;
 public record EscalaItemDto(int Id, DateOnly Data, string Turno, string Tipo, int? CustodiaId, int? LocalId, string? Local, string? LocalSigla,
     int? UnidadeId, string? Unidade, int? ServidorId, string? Policial, string? Matricula, string? LotacaoPolicial, string? Plantao,
     bool Emergencial, bool VagaAtiva, DateTime? AssumidaEm, string Situacao, bool Excedente, string? TipoReforco, string? Motivo,
-    int? SubstitutoDeId, string? Detento, string? Prontuario, DateTime CriadoEm, string? CriadoPor, DateTime? AlteradoEm, string? AlteradoPor);
+    int? SubstitutoDeId, string? Detento, string? Prontuario, DateTime CriadoEm, string? CriadoPor, DateTime? AlteradoEm, string? AlteradoPor,
+    string? Modalidade = null);
 public record EventoDiaDto(string Tipo, int? CustodiaId, int LocalId, string Local, string? LocalSigla, string? Regiao, string? Detento,
     string? Prontuario, string? UnidadeDetento, string? Setor, string? SituacaoCustodia, List<EscalaItemDto> Dia, List<EscalaItemDto> Noite);
 public record PublicacaoDto(string Tipo, bool Publicada, DateTime? PublicadaEm, string? PublicadaPor);
@@ -60,7 +61,7 @@ public class EscalaService
         _db.Policiais.Where(p => p.ServidorId == e.ServidorId).Select(p => p.Plantao).FirstOrDefault(),
         e.Emergencial, e.VagaAtiva, e.AssumidaEm, e.Situacao, e.Excedente, e.TipoReforco, e.Motivo, e.SubstitutoDeId,
         e.Custodia != null ? e.Custodia.Detento.Nome : null, e.Custodia != null ? e.Custodia.Detento.Prontuario : null,
-        e.CriadoEm, e.CriadoPor, e.AlteradoEm, e.AlteradoPor));
+        e.CriadoEm, e.CriadoPor, e.AlteradoEm, e.AlteradoPor, _db.Modalidades.Where(m => m.Codigo == e.Tipo).Select(m => m.Nome).FirstOrDefault()));
 
     private static int OrdemTurno(string t) => t == Turnos.Dia ? 0 : 1;
 
@@ -255,6 +256,13 @@ public class EscalaService
         return new LocalEvento(l.Id, l.RegiaoId, null, $"apresentação no {l.Sigla ?? l.Nome}");
     }
 
+    /// <summary>Modalidade desativada pela administração não recebe novos lançamentos (o histórico continua).</summary>
+    private async Task ExigirModalidadeAtivaAsync(string tipo)
+    {
+        var m = await _db.Modalidades.AsNoTracking().FirstOrDefaultAsync(x => x.Codigo == tipo);
+        if (m is { Ativa: false }) throw new RegraNegocioException($"A modalidade {m.Nome} está desativada. Fale com o administrador do PJES.");
+    }
+
     /// <summary>Confere o limite de policiais por turno da custódia (escalados + vagas abertas).</summary>
     private async Task<int> ExcedentesAsync(string tipo, int? custodiaId, DateOnly data, string turno, int novos, bool autorizar, string? motivo)
     {
@@ -285,6 +293,7 @@ public class EscalaService
     public async Task<List<int>> EscalarAsync(EscalarRequest req)
     {
         ValidarTurnoTipo(req.Turno, req.Tipo);
+        await ExigirModalidadeAtivaAsync(req.Tipo);
         var ids = (req.ServidorIds ?? Array.Empty<int>()).Distinct().ToList();
         if (ids.Count == 0) throw new RegraNegocioException("Escolha ao menos um policial.");
         var local = await LocalDoEventoAsync(req.Tipo, req.CustodiaId, req.LocalId, req.Data);
@@ -304,6 +313,7 @@ public class EscalaService
     public async Task<List<int>> AbrirVagasAsync(VagasRequest req)
     {
         ValidarTurnoTipo(req.Turno, req.Tipo);
+        await ExigirModalidadeAtivaAsync(req.Tipo);
         if (req.Quantidade < 1 || req.Quantidade > 20) throw new RegraNegocioException("Informe de 1 a 20 vagas.");
         var local = await LocalDoEventoAsync(req.Tipo, req.CustodiaId, req.LocalId, req.Data);
         var excedentes = await ExcedentesAsync(req.Tipo, local.CustodiaId, req.Data, req.Turno, req.Quantidade, req.AutorizarExcedente, req.Motivo);

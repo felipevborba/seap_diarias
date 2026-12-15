@@ -14,6 +14,7 @@ import ControleDatas from './pages/ControleDatas';
 import PrimeiroAcesso from './pages/PrimeiroAcesso';
 import EscalaImpressao from './pages/EscalaImpressao';
 import ReforcosImpressao from './pages/ReforcosImpressao';
+import Modalidades from './pages/Modalidades';
 import RelatoriosPjes from './pages/RelatoriosPjes';
 import { Avisos, Fiscalizacoes, Sobreaviso } from './pages/Comunicacao';
 import { EscalaPublicada, LancarDatas, MinhasEscalas, PortalInicio, Vagas } from './pages/portal/Portal';
@@ -60,6 +61,7 @@ const rotas = [
       { path: '/detentos', element: <Detentos /> },
       { path: '/locais', element: <Locais /> },
       { path: '/regioes', element: <Regioes /> },
+      { path: '/modalidades', element: <Modalidades /> },
       { path: '/usuarios', element: <Usuarios /> },
       { path: '/auditoria', element: <Auditoria /> },
     ],

@@ -11,9 +11,11 @@ namespace PjesSeap.Api.Servicos;
 public record ConsultaFiltro(string? Prontuario, string? Policial, DateOnly De, DateOnly Ate, string? Tipo, bool IncluirNaoRealizadas = false);
 public record SerieDiaDto(DateOnly Data, int Custodia, int Apresentacao, int Reforco, int Fiscalizacao);
 public record ItemContagemDto(string Rotulo, int Quantidade);
+/// <param name="Fiscalizacao">Fiscalização e demais modalidades avulsas (lançadas pela Central).</param>
+/// <param name="ValorTotal">Valor dos PJES pagos no mês, pela tabela de valores vigente em cada data.</param>
 public record PainelDto(DateOnly Mes, int Teto, int Total, int Saldo, int Custodia, int Apresentacao, int Reforco, int Fiscalizacao,
     int ServicoOrdinario, int Policiais, List<SerieDiaDto> PorDia, List<ItemContagemDto> PorLotacao, List<ItemContagemDto> PorLocal,
-    AmanhaDto Amanha);
+    AmanhaDto Amanha, List<ItemContagemDto> PorModalidade, decimal ValorTotal);
 public record AmanhaDto(DateOnly Data, bool CustodiaPublicada, bool ApresentacaoPublicada, int PostosLivres, int VagasAbertas, int VagasAtivas, int Escalados);
 
 /// <summary>
@@ -31,9 +33,12 @@ public class RelatoriosService
     private readonly CotasService _cotas;
     private readonly ParametrosPjes _p;
     private readonly IUsuarioAtual _usuario;
+    private readonly ModalidadesService _modalidades;
 
-    public RelatoriosService(PjesContext db, EscalaService escala, CotasService cotas, IOptions<ParametrosPjes> p, IUsuarioAtual usuario)
+    public RelatoriosService(PjesContext db, EscalaService escala, CotasService cotas, IOptions<ParametrosPjes> p, IUsuarioAtual usuario,
+        ModalidadesService modalidades)
     {
+        _modalidades = modalidades;
         _db = db;
         _escala = escala;
         _cotas = cotas;
@@ -41,16 +46,17 @@ public class RelatoriosService
         _usuario = usuario;
     }
 
-    private static readonly string[] Tipos = { TiposEvento.Custodia, TiposEvento.Apresentacao, TiposEvento.Reforco, TiposEvento.Fiscalizacao };
-    private static string RotuloTipo(string t) => t switch
+    /// <summary>Modalidades que entram como colunas: as ativas e as desativadas que ainda têm PJES no período.</summary>
+    private async Task<List<Modalidade>> ModalidadesDoPeriodoAsync(IEnumerable<Linha> linhas)
     {
-        TiposEvento.Custodia => "Custódias", TiposEvento.Apresentacao => "Apresentações", TiposEvento.Reforco => "Reforços", _ => "Fiscalizações"
-    };
+        var usadas = linhas.Select(l => l.Tipo).ToHashSet();
+        return (await _modalidades.TodasAsync()).Where(m => m.Ativa || usadas.Contains(m.Codigo)).ToList();
+    }
 
-    private static string RotuloSingular(string t) => t switch
-    {
-        TiposEvento.Custodia => "Custódia", TiposEvento.Apresentacao => "Apresentação", TiposEvento.Reforco => "Reforço", _ => "Fiscalização"
-    };
+    /// <summary>Modalidades com regra própria; as demais são lançamentos avulsos da Central.</summary>
+    private static readonly string[] Tradicionais = { TiposEvento.Custodia, TiposEvento.Apresentacao, TiposEvento.Reforco };
+
+    private static void Moeda(IXLCell c) => c.Style.NumberFormat.Format = "#,##0.00";
 
     private record Linha(int Id, DateOnly Data, string Turno, string Tipo, int ServidorId, string Nome, string? Matricula, string? Cpf,
         string? Lotacao, string? Banco, string? Agencia, string? Conta, bool Ordinario, bool Emergencial, string? Local, string? Unidade, string? Detento, string? Prontuario);
@@ -157,14 +163,17 @@ public class RelatoriosService
     {
         var (ini, fim) = Mes(mesQualquer);
         var linhas = await RealizadasAsync(ini, fim);
+        var mods = await ModalidadesDoPeriodoAsync(linhas);
+        var nomes = (await _modalidades.TodasAsync()).ToDictionary(m => m.Codigo, m => m.Nome);
+        var valores = await _modalidades.TabelaAsync();
         using var wb = new XLWorkbook();
 
         void AbaPorPolicial(string nome, IEnumerable<Linha> fonte, string subtitulo)
         {
             var ws = wb.Worksheets.Add(nome);
             Titulo(ws, $"PJES · {nome} · {ini:MM/yyyy}", subtitulo);
-            Cabecalho(ws, 4, new[] { "Nome", "Matrícula", "CPF", "Lotação" }.Concat(Tipos.Select(RotuloTipo).Select(t => $"{t} (dias)"))
-                .Concat(Tipos.Select(RotuloTipo)).Append("Total de PJES").ToArray());
+            Cabecalho(ws, 4, new[] { "Nome", "Matrícula", "CPF", "Lotação" }.Concat(mods.Select(m => $"{m.NomePlural} (dias)"))
+                .Concat(mods.Select(m => m.NomePlural)).Append("Total de PJES").ToArray());
             var r = 5;
             foreach (var g in fonte.GroupBy(l => l.ServidorId).OrderBy(g => g.First().Nome))
             {
@@ -173,14 +182,14 @@ public class RelatoriosService
                 ws.Cell(r, 2).Value = f.Matricula ?? "";
                 ws.Cell(r, 3).Value = f.Cpf ?? "";
                 ws.Cell(r, 4).Value = f.Lotacao ?? "";
-                for (var i = 0; i < Tipos.Length; i++) ws.Cell(r, 5 + i).Value = DiasTrabalhados(g.Where(l => l.Tipo == Tipos[i]));
-                for (var i = 0; i < Tipos.Length; i++) ws.Cell(r, 5 + Tipos.Length + i).Value = g.Count(l => l.Tipo == Tipos[i]);
-                ws.Cell(r, 5 + 2 * Tipos.Length).Value = g.Count();
+                for (var i = 0; i < mods.Count; i++) ws.Cell(r, 5 + i).Value = DiasTrabalhados(g.Where(l => l.Tipo == mods[i].Codigo));
+                for (var i = 0; i < mods.Count; i++) ws.Cell(r, 5 + mods.Count + i).Value = g.Count(l => l.Tipo == mods[i].Codigo);
+                ws.Cell(r, 5 + 2 * mods.Count).Value = g.Count();
                 r++;
             }
             ws.Cell(r, 4).Value = "Total";
             ws.Cell(r, 4).Style.Font.Bold = true;
-            for (var c = 5 + Tipos.Length; c <= 5 + 2 * Tipos.Length; c++)
+            for (var c = 5 + mods.Count; c <= 5 + 2 * mods.Count; c++)
             {
                 ws.Cell(r, c).FormulaA1 = $"SUM({ws.Cell(5, c).Address}:{ws.Cell(Math.Max(5, r - 1), c).Address})";
                 ws.Cell(r, c).Style.Font.Bold = true;
@@ -194,14 +203,14 @@ public class RelatoriosService
 
         var det = wb.Worksheets.Add("Escalas");
         Titulo(det, $"PJES · escalas realizadas · {ini:MM/yyyy}", "Uma linha por escala. Emergencial = vaga assumida pelo próprio policial.");
-        Cabecalho(det, 4, "Data", "Turno", "Tipo", "Local / unidade", "Detento", "Prontuário", "Nome", "Matrícula", "Lotação", "Emergencial", "Serviço ordinário");
+        Cabecalho(det, 4, "Data", "Turno", "Modalidade", "Local / unidade", "Detento", "Prontuário", "Nome", "Matrícula", "Lotação", "Emergencial", "Serviço ordinário", "Valor (R$)");
         var d = 5;
         foreach (var l in linhas.OrderBy(l => l.Data).ThenBy(l => l.Turno == Turnos.Dia ? 0 : 1).ThenBy(l => l.Tipo).ThenBy(l => l.Nome))
         {
             det.Cell(d, 1).Value = l.Data.ToDateTime(TimeOnly.MinValue);
             det.Cell(d, 1).Style.DateFormat.Format = "dd/mm/yyyy";
             det.Cell(d, 2).Value = l.Turno == Turnos.Dia ? "Dia" : "Noite";
-            det.Cell(d, 3).Value = RotuloSingular(l.Tipo);
+            det.Cell(d, 3).Value = nomes.GetValueOrDefault(l.Tipo, l.Tipo);
             det.Cell(d, 4).Value = l.Local ?? l.Unidade ?? "";
             det.Cell(d, 5).Value = l.Detento ?? "";
             det.Cell(d, 6).Value = l.Prontuario ?? "";
@@ -210,33 +219,54 @@ public class RelatoriosService
             det.Cell(d, 9).Value = l.Lotacao ?? "";
             det.Cell(d, 10).Value = l.Emergencial ? "Sim" : "";
             det.Cell(d, 11).Value = l.Ordinario ? "Sim" : "";
+            if (!l.Ordinario && valores.Valor(l.Tipo, l.Data) is { } vl) { det.Cell(d, 12).Value = vl; Moeda(det.Cell(d, 12)); }
             d++;
         }
         return Salvar(wb);
     }
 
-    /// <summary>Relatório financeiro: total de PJES por policial com os dados bancários (sem o serviço ordinário).</summary>
+    /// <summary>
+    /// Relatório financeiro: PJES por policial com os dados bancários, valor unitário e total (sem o serviço ordinário).
+    /// O valor de cada PJES é o vigente na data dele (tabela de valores por vigência).
+    /// </summary>
     public async Task<byte[]> FinanceiroAsync(DateOnly mesQualquer)
     {
-        var (ini, _) = Mes(mesQualquer);
-        var linhas = (await RealizadasAsync(ini, ini.AddMonths(1).AddDays(-1))).Where(l => !l.Ordinario).ToList();
+        var (ini, fim) = Mes(mesQualquer);
+        var linhas = (await RealizadasAsync(ini, fim)).Where(l => !l.Ordinario).ToList();
+        var mods = await ModalidadesDoPeriodoAsync(linhas);
+        var valores = await _modalidades.TabelaAsync();
+        var semValor = linhas.Count(l => valores.Valor(l.Tipo, l.Data) == null);
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Financeiro");
-        Titulo(ws, $"PJES · financeiro · {ini:MM/yyyy}", "Total de PJES por policial (sem serviço ordinário). Conferir férias e licenças com a GGP antes do envio.");
-        Cabecalho(ws, 4, "Nome", "Matrícula", "CPF", "Lotação", "Banco", "Agência", "Conta", "Custódias", "Apresentações", "Reforços", "Fiscalizações", "Total de PJES");
+        Titulo(ws, $"PJES · financeiro · {ini:MM/yyyy}", "PJES por policial (sem serviço ordinário), com o valor vigente na data de cada PJES. Conferir férias e licenças com a GGP antes do envio."
+            + (semValor > 0 ? $" ATENÇÃO: {semValor} PJES sem valor cadastrado na data." : ""));
+        var cab = new[] { "Nome", "Matrícula", "CPF", "Lotação", "Banco", "Agência", "Conta" }.Concat(mods.Select(m => m.NomePlural))
+            .Concat(new[] { "Total de PJES", "Valor unitário (R$)", "Valor total (R$)" }).ToArray();
+        Cabecalho(ws, 4, cab);
+        var cTotal = 8 + mods.Count;
         var r = 5;
         foreach (var g in linhas.GroupBy(l => l.ServidorId).OrderBy(g => g.First().Nome))
         {
             var f = g.First();
             object[] v = { f.Nome, f.Matricula ?? "", f.Cpf ?? "", f.Lotacao ?? "", f.Banco ?? "", f.Agencia ?? "", f.Conta ?? "" };
             for (var i = 0; i < v.Length; i++) ws.Cell(r, i + 1).Value = v[i].ToString();
-            for (var i = 0; i < Tipos.Length; i++) ws.Cell(r, 8 + i).Value = g.Count(l => l.Tipo == Tipos[i]);
-            ws.Cell(r, 12).Value = g.Count();
+            for (var i = 0; i < mods.Count; i++) ws.Cell(r, 8 + i).Value = g.Count(l => l.Tipo == mods[i].Codigo);
+            ws.Cell(r, cTotal).Value = g.Count();
+            var vals = g.Select(l => valores.Valor(l.Tipo, l.Data) ?? 0m).ToList();
+            if (vals.Distinct().Count() == 1) { ws.Cell(r, cTotal + 1).Value = vals[0]; Moeda(ws.Cell(r, cTotal + 1)); }
+            else ws.Cell(r, cTotal + 1).Value = "variável";
+            ws.Cell(r, cTotal + 2).Value = vals.Sum();
+            Moeda(ws.Cell(r, cTotal + 2));
             r++;
         }
         ws.Cell(r, 7).Value = "Total";
         ws.Cell(r, 7).Style.Font.Bold = true;
-        for (var c = 8; c <= 12; c++) { ws.Cell(r, c).FormulaA1 = $"SUM({ws.Cell(5, c).Address}:{ws.Cell(Math.Max(5, r - 1), c).Address})"; ws.Cell(r, c).Style.Font.Bold = true; }
+        foreach (var c in Enumerable.Range(8, mods.Count + 1).Append(cTotal + 2))
+        {
+            ws.Cell(r, c).FormulaA1 = $"SUM({ws.Cell(5, c).Address}:{ws.Cell(Math.Max(5, r - 1), c).Address})";
+            ws.Cell(r, c).Style.Font.Bold = true;
+        }
+        Moeda(ws.Cell(r, cTotal + 2));
         return Salvar(wb);
     }
 
@@ -250,7 +280,7 @@ public class RelatoriosService
         var ws = wb.Worksheets.Add("Cotas");
         Titulo(ws, $"PJES · total de cotas · {ini:MM/yyyy}", $"Teto da SEAP: {resumo.Teto} · usados: {resumo.Total} · saldo: {resumo.Saldo}");
         Cabecalho(ws, 4, "Unidade", "Cota de reforço", "Reforços usados", "Saldo de reforço",
-            "Custódias (lotados)", "Apresentações (lotados)", "Fiscalizações (lotados)", "Total de PJES (lotados)");
+            "Custódias (lotados)", "Apresentações (lotados)", "Outras modalidades (lotados)", "Total de PJES (lotados)");
         var unidades = resumo.Unidades.Select(u => u.Unidade).Union(linhas.Select(l => l.Lotacao ?? "Sem lotação")).Distinct().OrderBy(x => x).ToList();
         var r = 5;
         foreach (var u in unidades)
@@ -263,7 +293,7 @@ public class RelatoriosService
             ws.Cell(r, 4).Value = c?.Saldo ?? 0;
             ws.Cell(r, 5).Value = lot.Count(l => l.Tipo == TiposEvento.Custodia);
             ws.Cell(r, 6).Value = lot.Count(l => l.Tipo == TiposEvento.Apresentacao);
-            ws.Cell(r, 7).Value = lot.Count(l => l.Tipo == TiposEvento.Fiscalizacao);
+            ws.Cell(r, 7).Value = lot.Count(l => l.Tipo != TiposEvento.Custodia && l.Tipo != TiposEvento.Apresentacao && l.Tipo != TiposEvento.Reforco);
             ws.Cell(r, 8).Value = lot.Count;
             r++;
         }
@@ -308,7 +338,7 @@ public class RelatoriosService
         {
             var doDia = pagas.Where(l => l.Data == dia).ToList();
             return new SerieDiaDto(dia, doDia.Count(l => l.Tipo == TiposEvento.Custodia), doDia.Count(l => l.Tipo == TiposEvento.Apresentacao),
-                doDia.Count(l => l.Tipo == TiposEvento.Reforco), doDia.Count(l => l.Tipo == TiposEvento.Fiscalizacao));
+                doDia.Count(l => l.Tipo == TiposEvento.Reforco), doDia.Count(l => !Tradicionais.Contains(l.Tipo)));
         }).ToList();
 
         var amanha = Datas.Hoje().AddDays(1);
@@ -318,14 +348,18 @@ public class RelatoriosService
                       + Math.Max(0, dia.PorTurnoCustodia - c.Noite.Count(x => x.Situacao == SituacoesEscala.Escalado)));
         var escalados = dia.Custodias.Concat(dia.Apresentacoes).Sum(c => c.Dia.Concat(c.Noite).Count(x => x.Situacao == SituacoesEscala.Escalado && x.ServidorId != null));
 
+        var mods = await ModalidadesDoPeriodoAsync(pagas);
+        var valores = await _modalidades.TabelaAsync();
         return new PainelDto(ini, teto, pagas.Count, teto - pagas.Count,
             pagas.Count(l => l.Tipo == TiposEvento.Custodia), pagas.Count(l => l.Tipo == TiposEvento.Apresentacao),
-            pagas.Count(l => l.Tipo == TiposEvento.Reforco), pagas.Count(l => l.Tipo == TiposEvento.Fiscalizacao),
+            pagas.Count(l => l.Tipo == TiposEvento.Reforco), pagas.Count(l => !Tradicionais.Contains(l.Tipo)),
             linhas.Count(l => l.Ordinario), pagas.Select(l => l.ServidorId).Distinct().Count(), porDia,
             pagas.GroupBy(l => l.Lotacao ?? "Sem lotação").Select(g => new ItemContagemDto(g.Key, g.Count())).OrderByDescending(x => x.Quantidade).Take(10).ToList(),
             pagas.Where(l => l.Local != null && l.Tipo != TiposEvento.Reforco).GroupBy(l => l.Local!).Select(g => new ItemContagemDto(g.Key, g.Count()))
                 .OrderByDescending(x => x.Quantidade).Take(10).ToList(),
             new AmanhaDto(amanha, dia.Publicacoes.Any(p => p.Tipo == TiposEvento.Custodia && p.Publicada),
-                dia.Publicacoes.Any(p => p.Tipo == TiposEvento.Apresentacao && p.Publicada), postosLivres, dia.VagasAbertas, dia.VagasAtivas, escalados));
+                dia.Publicacoes.Any(p => p.Tipo == TiposEvento.Apresentacao && p.Publicada), postosLivres, dia.VagasAbertas, dia.VagasAtivas, escalados),
+            mods.Select(m => new ItemContagemDto(m.NomePlural, pagas.Count(l => l.Tipo == m.Codigo))).ToList(),
+            pagas.Sum(l => valores.Valor(l.Tipo, l.Data) ?? 0m));
     }
 }

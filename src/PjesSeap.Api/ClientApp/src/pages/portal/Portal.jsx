@@ -7,6 +7,7 @@ import { fmtData } from '@seap/lib/formato';
 import { useDados } from '@seap/lib/useDados';
 import { SeloEscala, TIPOS_EVENTO, descreverEvento, isoMais, rotuloPlantao, rotuloTurno } from '../../lib/custodia';
 import { SeletorPeriodo, descreverPeriodo, periodoInicial } from '../../lib/periodo';
+import { pluralModalidade, useModalidades } from '../../lib/modalidades';
 
 const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const diaSemana = (iso) => SEMANA[new Date(`${iso}T12:00:00`).getDay()];
@@ -261,8 +262,6 @@ export function Vagas() {
   );
 }
 
-const ROTULO_PLURAL = { CUSTODIA: 'Custódias', APRESENTACAO: 'Apresentações', REFORCO: 'Reforços' };
-
 /**
  * PJES do policial num período (mês, ano ou de/até), separados por modalidade. Usado no início (compacto, com
  * link para a tela completa) e em "Minhas escalas".
@@ -270,6 +269,7 @@ const ROTULO_PLURAL = { CUSTODIA: 'Custódias', APRESENTACAO: 'Apresentações',
 function MeusPjes({ compacto = false }) {
   const [periodo, setPeriodo] = useState(periodoInicial);
   const [tipo, setTipo] = useState('');
+  const modalidades = useModalidades();
   const { dados, carregando, erro } = useDados('/api/portal/escalas', { de: periodo.de, ate: periodo.ate });
   const realizadas = (dados || []).filter((e) => e.situacao === 'ESCALADO');
   const porTipo = realizadas.reduce((m, e) => ({ ...m, [e.tipo]: (m[e.tipo] || 0) + 1 }), {});
@@ -290,7 +290,7 @@ function MeusPjes({ compacto = false }) {
           <p className="font-body-md text-body-md mb-2"><strong className="tabular">{realizadas.length}</strong> PJES trabalhados em {descreverPeriodo(periodo)}</p>
           <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Modalidade">
             <Chip valor="" rotulo="Todos" n={realizadas.length} />
-            {Object.keys(TIPOS_EVENTO).map((t) => <Chip key={t} valor={t} rotulo={ROTULO_PLURAL[t]} n={porTipo[t] || 0} />)}
+            {modalidades.filter((m) => m.ativa || porTipo[m.codigo]).map((m) => <Chip key={m.codigo} valor={m.codigo} rotulo={pluralModalidade(modalidades, m.codigo)} n={porTipo[m.codigo] || 0} />)}
           </div>
         </>
       )}

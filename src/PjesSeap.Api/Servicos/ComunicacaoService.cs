@@ -11,7 +11,8 @@ public record AvisoRequest(string Texto);
 public record AvisoFiltro(string? Busca, DateOnly? De, DateOnly? Ate, bool IncluirExcluidos = false, int Page = 1, int PageSize = 30);
 public record SobreavisoDto(int Id, DateOnly Data, string Responsavel, string? Telefone, string? Ocorrencias, string? RegistradoPor, DateTime AtualizadoEm);
 public record SobreavisoRequest(DateOnly Data, string Responsavel, string? Telefone, string? Ocorrencias);
-public record FiscalizacaoRequest(DateOnly Data, string Turno, int ServidorId, string Motivo);
+/// <param name="Modalidade">Modalidade de lançamento avulso; vazia = fiscalização.</param>
+public record FiscalizacaoRequest(DateOnly Data, string Turno, int ServidorId, string Motivo, string? Modalidade = null);
 
 /// <summary>Mural de avisos, sobreaviso da Central e fiscalizações (que geram PJES para os fiscais).</summary>
 public class ComunicacaoService
@@ -19,12 +20,14 @@ public class ComunicacaoService
     private readonly PjesContext _db;
     private readonly IUsuarioAtual _usuario;
     private readonly EscalaService _escala;
+    private readonly ModalidadesService _modalidades;
 
-    public ComunicacaoService(PjesContext db, IUsuarioAtual usuario, EscalaService escala)
+    public ComunicacaoService(PjesContext db, IUsuarioAtual usuario, EscalaService escala, ModalidadesService modalidades)
     {
         _db = db;
         _usuario = usuario;
         _escala = escala;
+        _modalidades = modalidades;
     }
 
     // ------------------------------------------------------------------ avisos
@@ -114,26 +117,34 @@ public class ComunicacaoService
         return ms.ToArray();
     }
 
-    // ------------------------------------------------------------------ fiscalização
+    // ------------------------------------------------------------------ fiscalização e outras modalidades avulsas
 
-    public async Task<List<EscalaItemDto>> FiscalizacoesAsync(DateOnly mesQualquer)
+    /// <summary>Lançamentos avulsos do mês (fiscalização e modalidades criadas pela Central); modalidade vazia = todas.</summary>
+    public async Task<List<EscalaItemDto>> FiscalizacoesAsync(DateOnly mesQualquer, string? modalidade = null)
     {
         var ini = new DateOnly(mesQualquer.Year, mesQualquer.Month, 1);
         var fim = ini.AddMonths(1).AddDays(-1);
-        return (await _escala.Projetar(_db.Escalas.AsNoTracking().Where(e => e.Tipo == TiposEvento.Fiscalizacao && e.Data >= ini && e.Data <= fim)).ToListAsync())
-            .OrderByDescending(e => e.Data).ThenBy(e => e.Turno).ThenBy(e => e.Policial).ToList();
+        var q = _db.Escalas.AsNoTracking().Where(e => e.Data >= ini && e.Data <= fim
+            && _db.Modalidades.Any(m => m.Codigo == e.Tipo && m.Comportamento == Comportamentos.Avulso));
+        if (!string.IsNullOrWhiteSpace(modalidade)) q = q.Where(e => e.Tipo == modalidade);
+        return (await _escala.Projetar(q).ToListAsync()).OrderByDescending(e => e.Data).ThenBy(e => e.Turno).ThenBy(e => e.Policial).ToList();
     }
 
-    /// <summary>Fiscal de custódia na data e turno: entra na escala como PJES (conta no ranking, no teto e no pagamento).</summary>
+    /// <summary>
+    /// Lançamento direto pela Central (fiscal de custódia ou modalidade nova): entra na escala como PJES e conta no
+    /// ranking, no teto e no pagamento.
+    /// </summary>
     public async Task<int> LancarFiscalizacaoAsync(FiscalizacaoRequest req)
     {
+        var modalidade = await _modalidades.ExigirAtivaAsync(string.IsNullOrWhiteSpace(req.Modalidade) ? TiposEvento.Fiscalizacao : req.Modalidade, Comportamentos.Avulso);
         if (!Turnos.Todos.Contains(req.Turno)) throw new RegraNegocioException("Turno inválido.");
-        if (string.IsNullOrWhiteSpace(req.Motivo)) throw new RegraNegocioException("Informe os locais fiscalizados e o resultado.");
+        if (string.IsNullOrWhiteSpace(req.Motivo))
+            throw new RegraNegocioException(modalidade.Codigo == TiposEvento.Fiscalizacao ? "Informe os locais fiscalizados e o resultado." : "Informe o motivo.");
         var nome = await _db.PoliciaisAtivos().Where(s => s.Id == req.ServidorId).Select(s => s.Nome).FirstOrDefaultAsync()
                    ?? throw new RegraNegocioException("Policial não encontrado.");
         if (await _db.Escalas.AnyAsync(e => e.ServidorId == req.ServidorId && e.Data == req.Data && e.Turno == req.Turno && e.Situacao == SituacoesEscala.Escalado))
             throw new RegraNegocioException($"{nome} já está escalado em {req.Data:dd/MM/yyyy} ({req.Turno.ToLower()}).");
-        var e = new Escala { Data = req.Data, Turno = req.Turno, Tipo = TiposEvento.Fiscalizacao, ServidorId = req.ServidorId, Motivo = req.Motivo.Trim(), CriadoPor = _usuario.Nome };
+        var e = new Escala { Data = req.Data, Turno = req.Turno, Tipo = modalidade.Codigo, ServidorId = req.ServidorId, Motivo = req.Motivo.Trim(), CriadoPor = _usuario.Nome };
         _db.Escalas.Add(e);
         await _db.SaveChangesAsync();
         return e.Id;

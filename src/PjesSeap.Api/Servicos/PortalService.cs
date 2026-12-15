@@ -41,8 +41,12 @@ public class PortalService
         await _db.AcessosPoliciais.AsNoTracking().Include(a => a.Unidade).FirstOrDefaultAsync(a => a.ServidorId == servidorId && a.Ativo && a.SenhaHash != null)
         ?? throw new AcessoNegadoException("Seu acesso ao PJES não está ativo. Procure a Central de Custódia.");
 
-    /// <summary>Escalas que o policial pode ver: reforços e eventos de datas publicadas.</summary>
+    /// <summary>
+    /// Escalas que o policial pode ver: reforços e lançamentos avulsos da Central (fiscalização e modalidades novas),
+    /// que não passam por publicação, e eventos de datas publicadas.
+    /// </summary>
     private IQueryable<Escala> Visiveis() => _db.Escalas.Where(e => e.Tipo == TiposEvento.Reforco
+        || _db.Modalidades.Any(m => m.Codigo == e.Tipo && m.Comportamento == Comportamentos.Avulso)
         || _db.Publicacoes.Any(p => p.Data == e.Data && p.Tipo == e.Tipo && p.DespublicadaEm == null));
 
     private IQueryable<Escala> VagasAbertas(DateOnly hoje) => _db.Escalas.Where(e => e.ServidorId == null && e.Emergencial && e.VagaAtiva

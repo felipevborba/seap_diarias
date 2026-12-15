@@ -94,9 +94,51 @@ public class FiscalizacoesController : ControllerBase
     public FiscalizacoesController(ComunicacaoService svc) => _svc = svc;
 
     [HttpGet]
-    public async Task<IActionResult> Listar([FromQuery] DateOnly mes) => this.Sucesso(await _svc.FiscalizacoesAsync(mes));
+    public async Task<IActionResult> Listar([FromQuery] DateOnly mes, [FromQuery] string? modalidade) => this.Sucesso(await _svc.FiscalizacoesAsync(mes, modalidade));
 
     [HttpPost]
     [Authorize(Policy = Politicas.Lancamento)]
-    public async Task<IActionResult> Lancar([FromBody] FiscalizacaoRequest req) => this.Sucesso(await _svc.LancarFiscalizacaoAsync(req), "Fiscalização lançada.");
+    public async Task<IActionResult> Lancar([FromBody] FiscalizacaoRequest req) => this.Sucesso(await _svc.LancarFiscalizacaoAsync(req), "PJES lançado.");
+}
+
+[ApiController]
+[Route("api/modalidades")]
+[Authorize]
+public class ModalidadesController : ControllerBase
+{
+    private readonly ModalidadesService _svc;
+
+    public ModalidadesController(ModalidadesService svc) => _svc = svc;
+
+    /// <summary>Lista para rótulos e filtros: Central e portal.</summary>
+    [HttpGet]
+    public async Task<IActionResult> Listar([FromQuery] bool somenteAtivas = false) => this.Sucesso(await _svc.ListarAsync(somenteAtivas));
+
+    [HttpPost]
+    [Authorize(Policy = Politicas.Gestao)]
+    public async Task<IActionResult> Criar([FromBody] ModalidadeRequest req) => this.Sucesso(await _svc.CriarAsync(req), "Modalidade criada.");
+
+    [HttpPut("{codigo}")]
+    [Authorize(Policy = Politicas.Gestao)]
+    public async Task<IActionResult> Salvar(string codigo, [FromBody] ModalidadeRequest req)
+    {
+        await _svc.SalvarAsync(codigo, req);
+        return this.Sucesso(true, "Modalidade atualizada.");
+    }
+
+    [HttpGet("valores")]
+    [Authorize(Policy = PoliticasPjes.Central)]
+    public async Task<IActionResult> Valores() => this.Sucesso(await _svc.ValoresAsync());
+
+    [HttpPost("valores")]
+    [Authorize(Policy = Politicas.Gestao)]
+    public async Task<IActionResult> CriarValor([FromBody] ValorRequest req) => this.Sucesso(await _svc.CriarValorAsync(req), "Valor cadastrado.");
+
+    [HttpDelete("valores/{id:int}")]
+    [Authorize(Policy = Politicas.Gestao)]
+    public async Task<IActionResult> ExcluirValor(int id)
+    {
+        await _svc.ExcluirValorAsync(id);
+        return this.Sucesso(true, "Valor excluído.");
+    }
 }

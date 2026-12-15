@@ -3,14 +3,14 @@ import { Link } from 'react-router-dom';
 import { getUsuario } from '@seap/api';
 import { CabecalhoPagina, Carregando, Icone, Selo } from '@seap/components/ui';
 import { BarrasHorizontais, Indicador } from '@seap/components/ui/Graficos';
-import { fmtData, fmtNumero } from '@seap/lib/formato';
+import { fmtData, fmtMoeda, fmtNumero } from '@seap/lib/formato';
 import { useDados } from '@seap/lib/useDados';
 import { inicioMesIso } from '../lib/custodia';
 
 /** PJES por dia no mês (barras empilhadas simples, sem biblioteca). */
 function PorDia({ dias }) {
   const max = Math.max(1, ...dias.map((d) => d.custodia + d.apresentacao + d.reforco + d.fiscalizacao));
-  const cores = [['custodia', '#2f62b8', 'Custódia'], ['apresentacao', '#7a9be0', 'Apresentação'], ['reforco', '#e0a23b', 'Reforço'], ['fiscalizacao', '#6b7280', 'Fiscalização']];
+  const cores = [['custodia', '#2f62b8', 'Custódia'], ['apresentacao', '#7a9be0', 'Apresentação'], ['reforco', '#e0a23b', 'Reforço'], ['fiscalizacao', '#6b7280', 'Fiscalização e outras']];
   return (
     <section className="cartao p-padding-card">
       <h3 className="font-body-lg text-body-lg font-semibold">PJES por dia no mês</h3>
@@ -65,6 +65,8 @@ export default function Inicio() {
             <Indicador rotulo="Reforços" valor={fmtNumero(p.reforco)} />
             <Indicador rotulo="Policiais" valor={fmtNumero(p.policiais)} detalhe="Com PJES no mês" />
           </div>
+          <Link to="/modalidades" className="block"><Indicador rotulo="Valor dos PJES no mês" valor={fmtMoeda(p.valorTotal)}
+            detalhe={p.porModalidade.filter((m) => m.quantidade).map((m) => `${m.rotulo}: ${fmtNumero(m.quantidade)}`).join(' · ') || 'Pelo valor vigente na data de cada PJES'} /></Link>
           <PorDia dias={p.porDia} />
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-gutter-grid">
             <BarrasHorizontais titulo="Presos internados por hospital" subtitulo={`${fmtNumero(r.internados)} internados · ${fmtNumero(r.capital)} na capital, ${fmtNumero(r.interior)} no interior`}
