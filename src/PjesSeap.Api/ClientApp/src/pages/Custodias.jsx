@@ -36,6 +36,7 @@ function Internar({ aberto, onFechar, onSalvo }) {
     const r = await api.post('/api/custodias', {
       prontuario: form.prontuario, nome: detento ? null : form.nome, unidadeId: form.unidadeId ? Number(form.unidadeId) : null,
       localId: Number(form.localId), setor: form.setor, dataEntrada: form.dataEntrada, interior: null, observacao: form.observacao,
+      pelaUnidade: !!form.pelaUnidade,
     });
     if (!r.success) { setErro(r.message); return; }
     avisar(r.message);
@@ -86,6 +87,7 @@ function Internar({ aberto, onFechar, onSalvo }) {
             <Campo rotulo="Data de entrada *" className="sm:col-span-2"><CampoData required max={hojeIso()} value={form.dataEntrada} onChange={set('dataEntrada')} /></Campo>
             <Campo rotulo="Setor" className="sm:col-span-6"><input className="campo" maxLength={255} value={form.setor} onChange={set('setor')} placeholder="Ex.: 7º andar, Enf 711 · Urgência · Sala vermelha" /></Campo>
             <Campo rotulo="Observação" className="sm:col-span-6"><input className="campo" maxLength={1000} value={form.observacao} onChange={set('observacao')} /></Campo>
+            <label className="sm:col-span-6 inline-flex items-center gap-2"><input type="checkbox" checked={!!form.pelaUnidade} onChange={(e) => setForm({ ...form, pelaUnidade: e.target.checked })} /> Custodiado pela própria unidade prisional (entra no mapa, sem escala da Central)</label>
           </>
         )}
       </form>
@@ -175,7 +177,10 @@ export default function Custodias() {
     <>
       <CabecalhoPagina titulo="Custódias hospitalares"
         subtitulo="Presos internados em hospitais: setor, transferência e saída. Cada movimentação fica na linha do tempo da custódia."
-        acoes={<Permitido perfis={['ADMIN', 'OPERADOR']}><button type="button" className="btn-primario" onClick={() => setInternando(true)}><Icone nome="add" /> Cadastrar custodiado</button></Permitido>} />
+        acoes={<>
+          <a className="btn-secundario" href="/custodias/mapa/imprimir" target="_blank" rel="noreferrer"><Icone nome="print" /> Mapa de custódias</a>
+          <Permitido perfis={['ADMIN', 'OPERADOR']}><button type="button" className="btn-primario" onClick={() => setInternando(true)}><Icone nome="add" /> Cadastrar custodiado</button></Permitido>
+        </>} />
 
       <div className="flex gap-1 mb-4 border-b border-outline-variant" role="tablist">
         {ABAS.map((a) => (
@@ -214,7 +219,7 @@ export default function Custodias() {
                     <tr key={c.id}>
                       <td className="whitespace-nowrap">{c.unidade || '—'}</td>
                       <td className="tabular whitespace-nowrap">{fmtData(c.dataEntrada)}</td>
-                      <td>{c.localSigla ? <span title={c.local}>{c.localSigla}</span> : c.local}{c.interior && <span className="ml-1"><Selo>Interior</Selo></span>}</td>
+                      <td>{c.localSigla ? <span title={c.local}>{c.localSigla}</span> : c.local}{c.interior && <span className="ml-1"><Selo>Interior</Selo></span>}{c.pelaUnidade && <span className="ml-1"><Selo cor="amarelo">Pela unidade</Selo></span>}</td>
                       <td className="max-w-[220px]">{c.setor || <span className="text-on-surface-variant">—</span>}</td>
                       <td className="tabular">{c.prontuario}</td>
                       <td className="font-semibold"><Link className="hover:underline" to={`/custodias/${c.id}`}>{c.detento}</Link></td>

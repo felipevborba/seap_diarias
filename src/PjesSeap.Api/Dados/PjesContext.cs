@@ -50,6 +50,8 @@ public class PjesContext : DbContext, IContextoSeap
     public DbSet<Aviso> Avisos => Set<Aviso>();
     public DbSet<Modalidade> Modalidades => Set<Modalidade>();
     public DbSet<ValorPjes> Valores => Set<ValorPjes>();
+    public DbSet<Gerencia> Gerencias => Set<Gerencia>();
+    public DbSet<UnidadeGerencia> UnidadesGerencias => Set<UnidadeGerencia>();
     public DbSet<Sobreaviso> Sobreavisos => Set<Sobreaviso>();
     public DbSet<PoliciaPenal> PoliciaisPenais => Set<PoliciaPenal>();
 
@@ -135,6 +137,14 @@ public class PjesContext : DbContext, IContextoSeap
         {
             e.ToTable("valor", Schema);
             e.Property(x => x.Valor).HasPrecision(10, 2);
+        });
+
+        mb.Entity<Gerencia>().ToTable("gerencia", Schema);
+        mb.Entity<UnidadeGerencia>(e =>
+        {
+            e.ToTable("unidade_gerencia", Schema);
+            e.HasKey(x => x.UnidadeId);
+            e.Property(x => x.UnidadeId).ValueGeneratedNever();
         });
 
         mb.Entity<Aviso>().ToTable("aviso", Schema);

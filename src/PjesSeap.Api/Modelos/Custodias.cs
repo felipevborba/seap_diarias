@@ -101,6 +101,8 @@ public class Custodia : IAuditavel
     public string? Setor { get; set; }
     public DateOnly DataEntrada { get; set; }
     public bool Interior { get; set; }
+    /// <summary>Acompanhada pela própria unidade prisional: entra no mapa (0 cotas), sem escala da Central nem PJES.</summary>
+    public bool PelaUnidade { get; set; }
     public string Situacao { get; set; } = SituacoesCustodia.Internado;
     public DateOnly? DataSaida { get; set; }
     public string? Observacao { get; set; }

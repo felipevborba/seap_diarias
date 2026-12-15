@@ -147,6 +147,8 @@ public class ParametrosPjes
     public int DiasBloqueioFalta { get; set; } = 15;
     /// <summary>Teto de PJES da SEAP no mês, quando não há valor definido para o mês.</summary>
     public int TetoSeapPadrao { get; set; } = 5280;
+    /// <summary>Rubrica do PJES no arquivo de frequências enviado à SAD (modelo de 10/11/2026).</summary>
+    public int RubricaSad { get; set; } = 146;
 }
 
 /// <summary>Aviso do mural oficial da Central. Excluir só marca a exclusão.</summary>

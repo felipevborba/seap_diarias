@@ -1,3 +1,5 @@
+using PjesSeap.Api.Modelos;
+using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PjesSeap.Api.Servicos;
@@ -11,11 +13,20 @@ namespace PjesSeap.Api.Controllers;
 public class CustodiasController : ControllerBase
 {
     private readonly CustodiasService _svc;
+    private readonly ParametrosPjes _p;
 
-    public CustodiasController(CustodiasService svc) => _svc = svc;
+    public CustodiasController(CustodiasService svc, IOptions<ParametrosPjes> p)
+    {
+        _svc = svc;
+        _p = p.Value;
+    }
 
     [HttpGet]
     public async Task<IActionResult> Listar([FromQuery] CustodiaFiltro f) => this.Sucesso(await _svc.ListarAsync(f));
+
+    /// <summary>Mapa de custódias do dia (capital, interior e acompanhadas pela unidade).</summary>
+    [HttpGet("mapa")]
+    public async Task<IActionResult> Mapa([FromQuery] DateOnly? data) => this.Sucesso(await _svc.MapaAsync(data ?? Datas.Hoje(), _p.PoliciaisPorTurnoCustodia));
 
     [HttpGet("resumo")]
     public async Task<IActionResult> Resumo() => this.Sucesso(await _svc.ResumoAsync());

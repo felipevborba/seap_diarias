@@ -10,19 +10,25 @@ public record DetentoDto(int Id, string Prontuario, string Nome, int? UnidadeId,
 public record DetentoRequest(string Prontuario, string Nome, int? UnidadeId);
 
 public record CustodiaListaDto(int Id, int DetentoId, string Prontuario, string Detento, string? Unidade, int LocalId, string Local,
-    string? LocalSigla, string? Regiao, string? Setor, DateOnly DataEntrada, bool Interior, string Situacao, DateOnly? DataSaida, int Dias);
+    string? LocalSigla, string? Regiao, string? Setor, DateOnly DataEntrada, bool Interior, string Situacao, DateOnly? DataSaida, int Dias,
+    bool PelaUnidade = false);
 public record CustodiaEventoDto(int Id, string Tipo, DateOnly Data, string Descricao, string? UsuarioNome, DateTime RegistradoEm);
 public record CustodiaDto(CustodiaListaDto Custodia, string? Observacao, List<CustodiaEventoDto> Eventos, List<CustodiaListaDto> OutrasInternacoes);
 public record CustodiaFiltro(string? Situacao, string? Busca, int? LocalId, int? UnidadeId, DateOnly? De, DateOnly? Ate, int Page = 1, int PageSize = 20);
 
-public record InternarRequest(string Prontuario, string? Nome, int? UnidadeId, int LocalId, string? Setor, DateOnly DataEntrada, bool? Interior, string? Observacao);
+public record InternarRequest(string Prontuario, string? Nome, int? UnidadeId, int LocalId, string? Setor, DateOnly DataEntrada, bool? Interior, string? Observacao,
+    bool PelaUnidade = false);
 public record SetorRequest(string? Setor);
 public record TransferirRequest(DateOnly Data, int LocalId, string? Setor);
 public record EncerrarRequest(string Situacao, DateOnly Data, string? Observacao);
 public record ReabrirRequest(string Motivo);
-public record CorrigirRequest(DateOnly DataEntrada, DateOnly? DataSaida, bool Interior, string Motivo);
+public record CorrigirRequest(DateOnly DataEntrada, DateOnly? DataSaida, bool Interior, string Motivo, bool? PelaUnidade = null);
 public record ResumoCustodiasDto(int Internados, int Capital, int Interior, int EntradasHoje, int SaidasMes, List<SerieLocalDto> PorHospital);
 public record SerieLocalDto(string Local, int Quantidade);
+public record MapaItemDto(int CustodiaId, string? Unidade, string Prontuario, string Detento, string Hospital, string? Cidade, int Cotas, DateOnly DataEntrada,
+    string GerenciadoPor, string? Setor);
+/// <summary>Mapa de custódias de um dia, nos 3 blocos do mapa da Central (26/11/2026).</summary>
+public record MapaCustodiasDto(DateOnly Data, List<MapaItemDto> Capital, List<MapaItemDto> Interior, List<MapaItemDto> PelaUnidade, DateTime GeradoEm);
 
 /// <summary>
 /// Custódias hospitalares: internação, setor, transferência e saída (alta, óbito, alvará, domiciliar), com a linha do
@@ -90,7 +96,7 @@ public class CustodiasService
         c.Id, c.DetentoId, c.Detento.Prontuario, c.Detento.Nome,
         c.Detento.Unidade != null ? c.Detento.Unidade.Sigla ?? c.Detento.Unidade.Nome : c.Detento.UnidadeTexto,
         c.LocalId, c.Local.Nome, c.Local.Sigla, c.Local.Regiao != null ? c.Local.Regiao.Nome : null, c.Setor, c.DataEntrada, c.Interior,
-        c.Situacao, c.DataSaida, (c.DataSaida ?? hoje).DayNumber - c.DataEntrada.DayNumber + 1));
+        c.Situacao, c.DataSaida, (c.DataSaida ?? hoje).DayNumber - c.DataEntrada.DayNumber + 1, c.PelaUnidade));
 
     public async Task<PagedResult<CustodiaListaDto>> ListarAsync(CustodiaFiltro f)
     {
@@ -176,6 +182,33 @@ public class CustodiasService
         await _db.Custodias.Include(c => c.Local).Include(c => c.Detento).FirstOrDefaultAsync(c => c.Id == id)
         ?? throw new NaoEncontradoException("Custódia não encontrada.");
 
+    /// <summary>
+    /// Custódias ativas na data: capital e interior acompanhadas pela Central (cotas = policiais por turno × 2) e as
+    /// acompanhadas pela própria unidade (0 cotas).
+    /// </summary>
+    public async Task<MapaCustodiasDto> MapaAsync(DateOnly data, int policiaisPorTurno)
+    {
+        var itens = await _db.Custodias.AsNoTracking()
+            .Where(c => c.DataEntrada <= data && (c.DataSaida == null || c.DataSaida > data))
+            .Select(c => new
+            {
+                c.Id, c.Interior, c.PelaUnidade, c.DataEntrada, c.Setor, c.Detento.Prontuario, Detento = c.Detento.Nome,
+                Unidade = c.Detento.Unidade != null ? c.Detento.Unidade.Sigla ?? c.Detento.Unidade.Nome : c.Detento.UnidadeTexto,
+                Hospital = c.Local.Sigla ?? c.Local.Nome, Cidade = c.Local.Municipio != null ? c.Local.Municipio.Nome : null
+            })
+            .ToListAsync();
+        var lista = itens.OrderBy(x => x.DataEntrada).ThenBy(x => x.Detento).Select(x => new
+        {
+            x.Interior, x.PelaUnidade,
+            Dto = new MapaItemDto(x.Id, x.Unidade, x.Prontuario, x.Detento, x.Hospital, x.Cidade?.ToUpperInvariant(), x.PelaUnidade ? 0 : policiaisPorTurno * 2,
+                x.DataEntrada, x.PelaUnidade ? "UNIDADE" : "CENTRAL DE CUSTÓDIA", x.Setor)
+        }).ToList();
+        return new MapaCustodiasDto(data,
+            lista.Where(x => !x.PelaUnidade && !x.Interior).Select(x => x.Dto).ToList(),
+            lista.Where(x => !x.PelaUnidade && x.Interior).Select(x => x.Dto).ToList(),
+            lista.Where(x => x.PelaUnidade).Select(x => x.Dto).ToList(), DateTime.UtcNow);
+    }
+
     public async Task<int> InternarAsync(InternarRequest req)
     {
         var hoje = Datas.Hoje();
@@ -205,10 +238,10 @@ public class CustodiasService
         var c = new Custodia
         {
             DetentoId = detento.Id, LocalId = local.Id, Setor = Limpo(req.Setor), DataEntrada = req.DataEntrada,
-            Interior = req.Interior ?? local.Interior, Observacao = Limpo(req.Observacao)
+            Interior = req.Interior ?? local.Interior, Observacao = Limpo(req.Observacao), PelaUnidade = req.PelaUnidade
         };
         Registrar(c, TiposEventoCustodia.Internacao, req.DataEntrada,
-            $"Internado em {NomeLocal(local)}{(c.Setor != null ? $", setor {c.Setor}" : "")}.");
+            $"Internado em {NomeLocal(local)}{(c.Setor != null ? $", setor {c.Setor}" : "")}{(c.PelaUnidade ? ", custodiado pela própria unidade" : "")}.");
         _db.Custodias.Add(c);
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
@@ -299,7 +332,15 @@ public class CustodiasService
         if (req.DataEntrada != c.DataEntrada) mudancas.Add($"entrada {c.DataEntrada:dd/MM/yyyy} → {req.DataEntrada:dd/MM/yyyy}");
         if (req.DataSaida != c.DataSaida) mudancas.Add($"saída {c.DataSaida:dd/MM/yyyy} → {req.DataSaida:dd/MM/yyyy}");
         if (req.Interior != c.Interior) mudancas.Add(req.Interior ? "custodiante: interior" : "custodiante: capital");
+        var pelaUnidade = req.PelaUnidade ?? c.PelaUnidade;
+        if (pelaUnidade != c.PelaUnidade)
+        {
+            if (pelaUnidade && await _db.Escalas.AnyAsync(e => e.CustodiaId == c.Id && e.Data >= hoje && e.Situacao == SituacoesEscala.Escalado))
+                throw new RegraNegocioException("Há policiais escalados da Central de hoje em diante nesta custódia. Retire-os da escala antes de passá-la para a unidade.");
+            mudancas.Add(pelaUnidade ? "acompanhamento: pela unidade" : "acompanhamento: pela Central");
+        }
         if (mudancas.Count == 0) return;
+        c.PelaUnidade = pelaUnidade;
         c.DataEntrada = req.DataEntrada;
         c.DataSaida = req.DataSaida;
         c.Interior = req.Interior;

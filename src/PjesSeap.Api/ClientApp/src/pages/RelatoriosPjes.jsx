@@ -6,11 +6,13 @@ import { fmtData } from '@seap/lib/formato';
 import { useModalidades } from '../lib/modalidades';
 import { SeloEscala, descreverEvento, fimMesIso, inicioMesIso, isoMais, rotuloPlantao, rotuloTurno } from '../lib/custodia';
 import { SeletorMes, mesDe, mesIso } from './Cotas';
+import RelatorioGerencial from './RelatorioGerencial';
 
 const RELATORIOS = [
   ['completo', 'Completo (pagamento)', 'Um policial por linha, com os dias de cada tipo e o total. Abas de serviço ordinário e de escalas.', 'payments'],
-  ['financeiro', 'Financeiro', 'Total de PJES por policial com os dados bancários, sem o serviço ordinário.', 'account_balance'],
+  ['financeiro', 'Financeiro', 'PJES por policial com os dados bancários, valor unitário e total, sem o serviço ordinário.', 'account_balance'],
   ['cotas', 'Total de cotas', 'Por unidade: cota e uso de reforços e os PJES dos policiais lotados.', 'request_quote'],
+  ['sad', 'Frequências para a SAD', 'Arquivo no modelo da SAD (FREQUENCIAS, matrícula, vínculo, data, PJES, rubrica). Pendências de matrícula em aba separada.', 'upload_file'],
 ];
 
 export default function RelatoriosPjes() {
@@ -27,7 +29,7 @@ export default function RelatoriosPjes() {
 
   const baixar = async (tipo) => {
     setBaixando(tipo);
-    const r = await api.download(`/api/relatorios/${tipo}`, { mes: mesIso(mes) }, `pjes_${tipo}_${mes}.xlsx`);
+    const r = await api.download(`/api/relatorios/${tipo}`, { mes: mesIso(mes) }, tipo === 'sad' ? `pjes_frequencias_sad_${mes}.xlsx` : `pjes_${tipo}_${mes}.xlsx`);
     setBaixando('');
     if (!r.success) avisar(r.message, 'erro');
   };
@@ -49,7 +51,7 @@ export default function RelatoriosPjes() {
           <h3 className="font-headline-sm text-headline-sm text-primary">Mensais (Excel)</h3>
           <SeletorMes mes={mes} onChange={setMes} />
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-grid">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-gutter-grid">
           {RELATORIOS.map(([tipo, titulo, texto, icone]) => (
             <div key={tipo} className="rounded-lg border border-outline-variant p-4 flex flex-col gap-2">
               <p className="font-body-lg text-body-lg font-semibold inline-flex items-center gap-2"><Icone nome={icone} className="text-primary" /> {titulo}</p>
@@ -62,6 +64,8 @@ export default function RelatoriosPjes() {
         </div>
         <Alerta tipo="info" className="mt-4">Contam só as escalas realizadas. Férias, licenças e afastamentos ainda precisam ser conferidos com a planilha da GGP.</Alerta>
       </section>
+
+      <RelatorioGerencial />
 
       <section className="cartao p-padding-card mb-gutter-grid flex flex-wrap items-end gap-3">
         <div className="mr-auto"><h3 className="font-headline-sm text-headline-sm text-primary">Escala diária</h3><p className="font-body-md text-body-md text-on-surface-variant">Para imprimir ou salvar em PDF.</p></div>
@@ -92,7 +96,7 @@ export default function RelatoriosPjes() {
                   <tr key={e.id}>
                     <td className="tabular whitespace-nowrap">{fmtData(e.data)}</td>
                     <td>{rotuloTurno(e.turno)}</td>
-                    <td>{e.tipo === 'FISCALIZACAO' ? 'Fiscalização' : descreverEvento(e)}{e.prontuario && <div className="font-label-md text-label-md text-on-surface-variant">Pront. {e.prontuario}</div>}</td>
+                    <td>{descreverEvento(e)}{e.prontuario && <div className="font-label-md text-label-md text-on-surface-variant">Pront. {e.prontuario}</div>}</td>
                     <td><span className="font-semibold">{e.policial || 'Vaga'}</span>{e.matricula && <div className="font-label-md text-label-md text-on-surface-variant">Mat. {e.matricula}</div>}</td>
                     <td>{[e.lotacaoPolicial, e.plantao && rotuloPlantao(e.plantao)].filter(Boolean).join(' · ') || '—'}</td>
                     <td><SeloEscala item={e} /></td>

@@ -88,11 +88,12 @@ public class EscalaService
                     c.Id, c.LocalId, Local = c.Local.Nome, c.Local.Sigla, Regiao = c.Local.Regiao != null ? c.Local.Regiao.Nome : null,
                     Detento = c.Detento.Nome, c.Detento.Prontuario,
                     Unidade = c.Detento.Unidade != null ? c.Detento.Unidade.Sigla ?? c.Detento.Unidade.Nome : c.Detento.UnidadeTexto,
-                    c.Setor, c.Situacao, c.Interior
+                    c.Setor, c.Situacao, c.PelaUnidade
                 })
                 .ToListAsync();
-            // Custodiados do interior são atendidos pela unidade da região; aparecem só se a Central escalou alguém.
-            custodias = lista.Where(c => !c.Interior || comEscala.Contains(c.Id))
+            // Custódia acompanhada pela própria unidade não tem escala da Central; aparece só se ainda houver alguém
+            // escalado de antes. As do interior são da Central (mapa de custódias de 26/11/2026: 4 cotas, "Central").
+            custodias = lista.Where(c => !c.PelaUnidade || comEscala.Contains(c.Id))
                 .OrderBy(c => c.Sigla ?? c.Local).ThenBy(c => c.Detento)
                 .Select(c =>
                 {
@@ -244,8 +245,9 @@ public class EscalaService
         if (tipo == TiposEvento.Custodia)
         {
             var c = await _db.Custodias.AsNoTracking().Where(x => x.Id == custodiaId)
-                        .Select(x => new { x.Id, x.LocalId, x.Local.RegiaoId, x.DataEntrada, x.DataSaida, x.Detento.Nome, Local = x.Local.Sigla ?? x.Local.Nome })
+                        .Select(x => new { x.Id, x.LocalId, x.Local.RegiaoId, x.DataEntrada, x.DataSaida, x.Detento.Nome, Local = x.Local.Sigla ?? x.Local.Nome, x.PelaUnidade })
                         .FirstOrDefaultAsync() ?? throw new RegraNegocioException("Custódia não encontrada.");
+            if (c.PelaUnidade) throw new RegraNegocioException($"A custódia de {c.Nome} é acompanhada pela própria unidade: não tem escala da Central.");
             if (data < c.DataEntrada || (c.DataSaida != null && data > c.DataSaida))
                 throw new RegraNegocioException($"{c.Nome} não está internado em {data:dd/MM/yyyy}.");
             return new LocalEvento(c.LocalId, c.RegiaoId, c.Id, $"custódia de {c.Nome} ({c.Local})");

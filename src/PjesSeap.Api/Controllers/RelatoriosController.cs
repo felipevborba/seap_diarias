@@ -27,6 +27,17 @@ public class RelatoriosPjesController : ControllerBase
     [HttpGet("financeiro")]
     public async Task<IActionResult> Financeiro([FromQuery] DateOnly mes) => File(await _svc.FinanceiroAsync(mes), Xlsx, $"pjes_financeiro_{mes:yyyy_MM}.xlsx");
 
+    [HttpGet("gerencial")]
+    public async Task<IActionResult> Gerencial([FromQuery] GerencialFiltro f) => this.Sucesso(await _svc.GerencialAsync(f));
+
+    [HttpGet("gerencial/exportar")]
+    public async Task<IActionResult> GerencialExportar([FromQuery] GerencialFiltro f)
+        => File(await _svc.GerencialExcelAsync(f), Xlsx, $"pjes_gerencial_{f.De:yyyy-MM-dd}_a_{f.Ate:yyyy-MM-dd}_gerado_{Datas.Agora():yyyyMMdd_HHmm}.xlsx");
+
+    /// <summary>Arquivo de frequências para a SAD (layout do modelo de 10/11/2026).</summary>
+    [HttpGet("sad")]
+    public async Task<IActionResult> Sad([FromQuery] DateOnly mes) => File(await _svc.SadAsync(mes), Xlsx, $"pjes_frequencias_sad_{mes:yyyy_MM}.xlsx");
+
     [HttpGet("cotas")]
     public async Task<IActionResult> Cotas([FromQuery] DateOnly mes) => File(await _svc.CotasAsync(mes), Xlsx, $"pjes_cotas_{mes:yyyy_MM}.xlsx");
 }
@@ -99,6 +110,35 @@ public class FiscalizacoesController : ControllerBase
     [HttpPost]
     [Authorize(Policy = Politicas.Lancamento)]
     public async Task<IActionResult> Lancar([FromBody] FiscalizacaoRequest req) => this.Sucesso(await _svc.LancarFiscalizacaoAsync(req), "PJES lançado.");
+}
+
+[ApiController]
+[Route("api/gerencias")]
+[Authorize(Policy = PoliticasPjes.Central)]
+public class GerenciasController : ControllerBase
+{
+    private readonly GerenciasService _svc;
+
+    public GerenciasController(GerenciasService svc) => _svc = svc;
+
+    [HttpGet]
+    public async Task<IActionResult> Listar() => this.Sucesso(await _svc.ListarAsync());
+
+    [HttpPost]
+    [Authorize(Policy = Politicas.Gestao)]
+    public async Task<IActionResult> Criar([FromBody] GerenciaRequest req) => this.Sucesso(await _svc.SalvarAsync(null, req), "Gerência cadastrada.");
+
+    [HttpPut("{id:int}")]
+    [Authorize(Policy = Politicas.Gestao)]
+    public async Task<IActionResult> Salvar(int id, [FromBody] GerenciaRequest req) => this.Sucesso(await _svc.SalvarAsync(id, req), "Gerência atualizada.");
+
+    [HttpDelete("{id:int}")]
+    [Authorize(Policy = Politicas.Gestao)]
+    public async Task<IActionResult> Excluir(int id)
+    {
+        await _svc.ExcluirAsync(id);
+        return this.Sucesso(true, "Gerência excluída.");
+    }
 }
 
 [ApiController]

@@ -295,6 +295,32 @@ ok("painel com valor pela vigencia", float(pn2["valorTotal"])==200*(pn2["total"]
 wb=baixar(f"/api/relatorios/financeiro?mes={iso(hoje)}",T); ws=wb["Financeiro"]; cab=[c.value for c in ws[4]]
 fin2=[row for row in ws.iter_rows(min_row=5, values_only=True) if row[0] and row[0]!="Total"]
 ok("financeiro com modalidade desativada que teve PJES e valores", "Escoltas de visita" in cab and cab[-2:]==["Valor unitário (R$)","Valor total (R$)"] and float(sum(rw[-1] for rw in fin2))==float(pn2["valorTotal"]), str(cab[-4:]))
+# ======================= Fase 3: gerências, relatório gerencial, arquivo da SAD e mapa de custódias =======================
+s,r=call("POST","/api/gerencias",{"nome":"Gerência Norte","sigla":"GN","ativa":True,"unidadeIds":[un]},tok=TO); ok("operador nao cadastra gerencia", s==403)
+s,r=call("POST","/api/gerencias",{"nome":"Gerência Norte","sigla":"GN","ativa":True,"unidadeIds":[un,un2]},tok=T); ok("cria gerencia com unidades", r["success"], r.get("message")); g1=r["data"]
+s,r=call("POST","/api/gerencias",{"nome":"Gerência Sul","sigla":"GS","ativa":True,"unidadeIds":[un]},tok=T); g2=r["data"]
+s,r=call("GET","/api/gerencias",tok=T); gs={g["id"]:g for g in r["data"]}
+ok("unidade fica numa gerencia so", [u["id"] for u in gs[g1]["unidades"]]==[un2] and [u["id"] for u in gs[g2]["unidades"]]==[un])
+s,r=call("POST","/api/gerencias",{"nome":"gerência norte","sigla":None,"ativa":True,"unidadeIds":[]},tok=T); ok("gerencia com nome repetido recusada", s==400)
+pm=f"de={iso(ini_mes)}&ate={iso(fim_mes)}"
+s,r=call("GET",f"/api/relatorios/gerencial?{pm}",tok=T); gt=r["data"]
+ok("gerencial geral bate com o painel", gt["total"]==pn2["total"] and float(gt["valor"])==float(pn2["valorTotal"]) and sum(g["total"] for g in gt["porUnidade"])==gt["total"], f'{gt["total"]} x {pn2["total"]}')
+s,r=call("GET",f"/api/relatorios/gerencial?{pm}&modalidades={novo}",tok=T); ok("gerencial por modalidade", r["data"]["total"]==1 and float(r["data"]["valor"])==300)
+s,r=call("GET",f"/api/reforcos?mes={iso(hoje)}&unidadeId={un}",tok=T); nref=sum(1 for x in r["data"] if x["situacao"]=="ESCALADO")
+s,r=call("GET",f"/api/relatorios/gerencial?{pm}&modalidades=REFORCO&unidadeIds={un}",tok=T); ok("gerencial reforcos da unidade", r["data"]["total"]==nref, f'{r["data"]["total"]} x {nref}')
+s,r=call("GET",f"/api/relatorios/gerencial?{pm}&modalidades=REFORCO&gerenciaIds={g2}",tok=T); ok("gerencial pela gerencia da unidade", r["data"]["total"]==nref and (nref==0 or r["data"]["porGerencia"][0]["rotulo"]=="GS"))
+s,r=call("GET",f"/api/relatorios/gerencial?{pm}&detalhe=true",tok=T); ok("gerencial com detalhe", len(r["data"]["linhas"])==gt["total"] and r["data"]["geradoEm"])
+s,r=call("GET",f"/api/relatorios/gerencial?de={iso(fim_mes)}&ate={iso(ini_mes)}",tok=T); ok("gerencial periodo invertido", s==400)
+s,r=call("GET",f"/api/relatorios/gerencial?de={iso(hoje.replace(month=1,day=1))}&ate={iso(hoje.replace(month=12,day=31))}",tok=T); ok("gerencial do ano por mes", s==200 and any(m["rotulo"]==hoje.strftime("%Y-%m") for m in r["data"]["porMes"]))
+wb=baixar(f"/api/relatorios/gerencial/exportar?{pm}",T); ok("gerencial em Excel", wb.sheetnames==["Por unidade","Por gerência","Por mês","Detalhe"] and wb["Detalhe"].max_row==4+gt["total"], str(wb.sheetnames))
+wb=baixar(f"/api/relatorios/sad?mes={iso(hoje)}",T); ws=wb["tabela_final"]; sad=[r for r in ws.iter_rows(values_only=True) if r[0]]
+pend=sum(r[2] for r in wb["Pendências"].iter_rows(min_row=5, values_only=True) if r[0]) if "Pendências" in wb.sheetnames else 0
+ok("arquivo da SAD no layout", all(r[0]=="FREQUENCIAS" and r[6]=="PJES" and r[7]==146 and r[3]==r[4] and isinstance(r[1],int) for r in sad) and sum(r[5] for r in sad)+pend==pn2["total"], f'{sum(r[5] for r in sad)}+{pend} x {pn2["total"]}')
+s,r=call("POST","/api/custodias",{"prontuario":"79"+suf,"nome":"preso da unidade","unidadeId":un,"localId":he,"setor":None,"dataEntrada":iso(hoje),"interior":None,"observacao":None,"pelaUnidade":True},tok=T); cu=r["data"]; ok("custodia acompanhada pela unidade", r["success"], r.get("message"))
+s,r=call("GET","/api/custodias/mapa",tok=T); mp=r["data"]
+ok("mapa separa Central e unidade", any(x["custodiaId"]==cu and x["cotas"]==0 and x["gerenciadoPor"]=="UNIDADE" for x in mp["pelaUnidade"]) and any(x["custodiaId"]==ce2 and x["cotas"]==4 for x in mp["capital"]+mp["interior"]))
+s,r=call("POST","/api/escala",{"data":iso(amanha),"turno":"NOITE","tipo":"CUSTODIA","custodiaId":cu,"localId":None,"servidorIds":[P[4]["id"]],"autorizarExcedente":False,"motivo":None},tok=T); ok("custodia da unidade nao tem escala da Central", s==400 and "unidade" in r["message"], r.get("message"))
+s,r=call("GET",f"/api/escala/dia?data={iso(amanha)}",tok=T); ok("custodia da unidade fora da montagem da escala", all(c["custodiaId"]!=cu for c in r["data"]["custodias"]))
 s,r=call("GET",f"/api/relatorios/consulta?prontuario=78{suf}&de={iso(hoje)}&ate={iso(amanha)}",tok=T); ok("consulta por prontuario", any(x["servidorId"]==P[0]["id"] for x in r["data"]), str(len(r["data"])))
 s,r=call("GET",f"/api/relatorios/consulta?de={iso(hoje)}&ate={iso(amanha)}",tok=T); ok("consulta exige prontuario ou policial", s==400)
 s,r=call("GET",f"/api/relatorios/consulta?policial={P[1]['nome'].split()[0]}&de={iso(hoje)}&ate={iso(amanha)}&incluirNaoRealizadas=true",tok=T); ok("consulta por policial mostra a falta", any(x["situacao"]=="FALTA" for x in r["data"]))

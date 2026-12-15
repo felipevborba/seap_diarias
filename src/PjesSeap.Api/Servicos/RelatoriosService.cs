@@ -26,6 +26,24 @@ public record AmanhaDto(DateOnly Data, bool CustodiaPublicada, bool Apresentacao
 public record RelatorioReforcosDto(DateOnly De, DateOnly Ate, string Unidade, DateTime GeradoEm, string? GeradoPor, int Lancados, int Cancelados,
     List<EscalaItemDto> Reforcos);
 
+public record GerencialFiltro(DateOnly De, DateOnly Ate, int[]? UnidadeIds, int[]? GerenciaIds, string[]? Modalidades, string? Base, bool Detalhe = false);
+public record ModalidadeColunaDto(string Codigo, string Nome);
+public record GerencialGrupoDto(string Rotulo, Dictionary<string, int> PorModalidade, int Total, decimal Valor);
+public record GerencialLinhaDto(DateOnly Data, string Turno, string Modalidade, string? Unidade, string? Gerencia, string Policial, string? Matricula,
+    string? Local, string? Detento, string? Motivo, decimal? Valor);
+/// <param name="Linhas">Detalhe (só quando pedido e até <see cref="RelatoriosService.MaxLinhasTela"/> linhas; o Excel traz sempre).</param>
+public record GerencialDto(DateOnly De, DateOnly Ate, string Base, string Filtros, DateTime GeradoEm, string? GeradoPor, List<ModalidadeColunaDto> Modalidades,
+    int Total, decimal Valor, int Policiais, List<GerencialGrupoDto> PorModalidade, List<GerencialGrupoDto> PorUnidade, List<GerencialGrupoDto> PorGerencia,
+    List<GerencialGrupoDto> PorMes, List<GerencialLinhaDto>? Linhas, int TotalLinhas);
+
+public static class BasesUnidade
+{
+    /// <summary>Unidade do evento: reforço = unidade reforçada; custódia = unidade do preso; demais = lotação do policial.</summary>
+    public const string Evento = "EVENTO";
+    /// <summary>Lotação do policial que trabalhou.</summary>
+    public const string Lotacao = "LOTACAO";
+}
+
 public class RelatoriosService
 {
     private readonly PjesContext _db;
@@ -34,11 +52,13 @@ public class RelatoriosService
     private readonly ParametrosPjes _p;
     private readonly IUsuarioAtual _usuario;
     private readonly ModalidadesService _modalidades;
+    private readonly GerenciasService _gerencias;
 
     public RelatoriosService(PjesContext db, EscalaService escala, CotasService cotas, IOptions<ParametrosPjes> p, IUsuarioAtual usuario,
-        ModalidadesService modalidades)
+        ModalidadesService modalidades, GerenciasService gerencias)
     {
         _modalidades = modalidades;
+        _gerencias = gerencias;
         _db = db;
         _escala = escala;
         _cotas = cotas;
@@ -157,6 +177,203 @@ public class RelatoriosService
     {
         "APRESENTACAO" => "Reforço de apresentação", "SAUDE" => "Reforço de saúde", _ => "Outros"
     };
+
+    // ------------------------------------------------------------------ relatório gerencial (fase 3)
+
+    public const int MaxLinhasTela = 5000;
+
+    private record LinhaG(int Id, DateOnly Data, string Turno, string Tipo, int ServidorId, string Nome, string? Matricula, int? UnidadeReforco,
+        int? UnidadeDetento, int? Lotacao, string? Local, string? Detento, string? Motivo);
+
+    /// <summary>
+    /// PJES realizados num período (semana, mês, semestre, ano ou livre), filtrando por unidades, gerências e
+    /// modalidades (vazio = todas), com resumo por modalidade, unidade, gerência e mês. Sem serviço ordinário.
+    /// </summary>
+    public Task<GerencialDto> GerencialAsync(GerencialFiltro f) => GerarGerencialAsync(f, MaxLinhasTela);
+
+    private async Task<GerencialDto> GerarGerencialAsync(GerencialFiltro f, int limiteLinhas)
+    {
+        if (f.Ate < f.De || f.Ate.DayNumber - f.De.DayNumber > 400) throw new RegraNegocioException("Período inválido (até 400 dias).");
+        var baseUnidade = f.Base == BasesUnidade.Lotacao ? BasesUnidade.Lotacao : BasesUnidade.Evento;
+        var todas = await _modalidades.TodasAsync();
+        var filtroMods = (f.Modalidades ?? Array.Empty<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+        var q = _db.Escalas.AsNoTracking().Where(e => e.Data >= f.De && e.Data <= f.Ate && e.ServidorId != null && e.Situacao == SituacoesEscala.Escalado
+                                                      && !_db.Policiais.Any(p => p.ServidorId == e.ServidorId && p.ServicoOrdinario));
+        if (filtroMods.Count > 0) q = q.Where(e => filtroMods.Contains(e.Tipo));
+        var brutas = await q.Select(e => new LinhaG(e.Id, e.Data, e.Turno, e.Tipo, e.ServidorId!.Value, e.Servidor!.Nome, e.Servidor.Matricula,
+                e.UnidadeId, e.Custodia != null ? e.Custodia.Detento.UnidadeId : null, e.Servidor.UnidadeId,
+                e.Local != null ? e.Local.Sigla ?? e.Local.Nome : null, e.Custodia != null ? e.Custodia.Detento.Nome : null, e.Motivo))
+            .ToListAsync();
+
+        int? UnidadeDe(LinhaG l) => baseUnidade == BasesUnidade.Lotacao ? l.Lotacao : l.UnidadeReforco ?? l.UnidadeDetento ?? l.Lotacao;
+        var gerencias = await _gerencias.PorUnidadeAsync();
+        var unidadesFiltro = (f.UnidadeIds ?? Array.Empty<int>()).ToHashSet();
+        var gerenciasFiltro = (f.GerenciaIds ?? Array.Empty<int>()).ToHashSet();
+        var linhas = brutas.Where(l =>
+        {
+            var u = UnidadeDe(l);
+            if (unidadesFiltro.Count > 0 && (u == null || !unidadesFiltro.Contains(u.Value))) return false;
+            if (gerenciasFiltro.Count > 0 && (u == null || !gerencias.TryGetValue(u.Value, out var g) || !gerenciasFiltro.Contains(g.Id))) return false;
+            return true;
+        }).ToList();
+
+        var ids = linhas.Select(UnidadeDe).Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
+        var nomesUnidade = await _db.Unidades.AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Sigla ?? u.Nome);
+        var valores = await _modalidades.TabelaAsync();
+        var nomes = todas.ToDictionary(m => m.Codigo, m => m.Nome);
+        var mods = todas.Where(m => linhas.Any(l => l.Tipo == m.Codigo) || (filtroMods.Count == 0 ? m.Ativa : filtroMods.Contains(m.Codigo)))
+            .Select(m => new ModalidadeColunaDto(m.Codigo, m.NomePlural)).ToList();
+        string? NomeUnidade(LinhaG l) => UnidadeDe(l) is { } u ? nomesUnidade.GetValueOrDefault(u, $"Unidade {u}") : null;
+        string? NomeGerencia(LinhaG l) => UnidadeDe(l) is { } u && gerencias.TryGetValue(u, out var g) ? g.Sigla ?? g.Nome : null;
+        decimal Valor(LinhaG l) => valores.Valor(l.Tipo, l.Data) ?? 0m;
+
+        List<GerencialGrupoDto> Agrupar(Func<LinhaG, string> chave, bool porTotal = true)
+        {
+            var grupos = linhas.GroupBy(chave).Select(g => new GerencialGrupoDto(g.Key,
+                mods.ToDictionary(m => m.Codigo, m => g.Count(l => l.Tipo == m.Codigo)), g.Count(), g.Sum(Valor)));
+            return (porTotal ? grupos.OrderByDescending(g => g.Total).ThenBy(g => g.Rotulo) : grupos.OrderBy(g => g.Rotulo)).ToList();
+        }
+
+        var filtros = new List<string> { baseUnidade == BasesUnidade.Lotacao ? "Unidade = lotação do policial" : "Unidade = unidade do evento (reforço: unidade reforçada; custódia: unidade do preso; demais: lotação)" };
+        filtros.Add(unidadesFiltro.Count == 0 ? "Unidades: todas" : "Unidades: " + string.Join(", ",
+            await _db.Unidades.AsNoTracking().Where(u => unidadesFiltro.Contains(u.Id)).Select(u => u.Sigla ?? u.Nome).ToListAsync()));
+        if (gerenciasFiltro.Count > 0)
+            filtros.Add("Gerências: " + string.Join(", ", await _db.Gerencias.AsNoTracking().Where(g => gerenciasFiltro.Contains(g.Id)).Select(g => g.Sigla ?? g.Nome).ToListAsync()));
+        filtros.Add(filtroMods.Count == 0 ? "Modalidades: todas" : "Modalidades: " + string.Join(", ", filtroMods.Select(m => nomes.GetValueOrDefault(m, m))));
+
+        var detalhe = linhas.OrderBy(l => l.Data).ThenBy(l => l.Turno == Turnos.Dia ? 0 : 1).ThenBy(l => l.Tipo).ThenBy(l => l.Nome)
+            .Select(l => new GerencialLinhaDto(l.Data, l.Turno, nomes.GetValueOrDefault(l.Tipo, l.Tipo), NomeUnidade(l), NomeGerencia(l), l.Nome, l.Matricula,
+                l.Local, l.Detento, l.Motivo, valores.Valor(l.Tipo, l.Data)));
+        return new GerencialDto(f.De, f.Ate, baseUnidade, string.Join(" · ", filtros), DateTime.UtcNow, _usuario.Nome, mods,
+            linhas.Count, linhas.Sum(Valor), linhas.Select(l => l.ServidorId).Distinct().Count(),
+            Agrupar(l => nomes.GetValueOrDefault(l.Tipo, l.Tipo)),
+            Agrupar(l => NomeUnidade(l) ?? "Sem unidade"),
+            Agrupar(l => NomeGerencia(l) ?? "Sem gerência"),
+            Agrupar(l => $"{l.Data:yyyy-MM}", porTotal: false),
+            f.Detalhe && linhas.Count <= limiteLinhas ? detalhe.ToList() : null, linhas.Count);
+    }
+
+    public async Task<byte[]> GerencialExcelAsync(GerencialFiltro f)
+    {
+        var r = await GerarGerencialAsync(f with { Detalhe = true }, int.MaxValue);
+        using var wb = new XLWorkbook();
+        var sub = $"{r.Filtros} · Gerado em {Datas.ParaRecife(r.GeradoEm):dd/MM/yyyy HH:mm}{(r.GeradoPor != null ? $" por {r.GeradoPor}" : "")}";
+
+        void Resumo(string aba, string coluna, List<GerencialGrupoDto> grupos)
+        {
+            var ws = wb.Worksheets.Add(aba);
+            Titulo(ws, $"PJES · {aba.ToLower()} · {r.De:dd/MM/yyyy} a {r.Ate:dd/MM/yyyy}", sub);
+            Cabecalho(ws, 4, new[] { coluna }.Concat(r.Modalidades.Select(m => m.Nome)).Append("Total de PJES").Append("Valor (R$)").ToArray());
+            var l = 5;
+            foreach (var g in grupos)
+            {
+                ws.Cell(l, 1).Value = g.Rotulo;
+                for (var i = 0; i < r.Modalidades.Count; i++) ws.Cell(l, 2 + i).Value = g.PorModalidade.GetValueOrDefault(r.Modalidades[i].Codigo);
+                ws.Cell(l, 2 + r.Modalidades.Count).Value = g.Total;
+                ws.Cell(l, 3 + r.Modalidades.Count).Value = g.Valor;
+                Moeda(ws.Cell(l, 3 + r.Modalidades.Count));
+                l++;
+            }
+            ws.Cell(l, 1).Value = "Total";
+            for (var c = 1; c <= 3 + r.Modalidades.Count; c++) ws.Cell(l, c).Style.Font.Bold = true;
+            for (var c = 2; c <= 3 + r.Modalidades.Count; c++) ws.Cell(l, c).FormulaA1 = $"SUM({ws.Cell(5, c).Address}:{ws.Cell(Math.Max(5, l - 1), c).Address})";
+            Moeda(ws.Cell(l, 3 + r.Modalidades.Count));
+        }
+        Resumo("Por unidade", "Unidade", r.PorUnidade);
+        Resumo("Por gerência", "Gerência", r.PorGerencia);
+        Resumo("Por mês", "Mês", r.PorMes);
+
+        var wd = wb.Worksheets.Add("Detalhe");
+        Titulo(wd, $"PJES · detalhe · {r.De:dd/MM/yyyy} a {r.Ate:dd/MM/yyyy}", sub);
+        Cabecalho(wd, 4, "Data", "Turno", "Modalidade", "Unidade", "Gerência", "Nome", "Matrícula", "Local", "Detento", "Motivo", "Valor (R$)");
+        var d = 5;
+        foreach (var x in r.Linhas!)
+        {
+            wd.Cell(d, 1).Value = x.Data.ToDateTime(TimeOnly.MinValue);
+            wd.Cell(d, 1).Style.DateFormat.Format = "dd/mm/yyyy";
+            wd.Cell(d, 2).Value = x.Turno == Turnos.Dia ? "Dia" : "Noite";
+            wd.Cell(d, 3).Value = x.Modalidade;
+            wd.Cell(d, 4).Value = x.Unidade ?? "";
+            wd.Cell(d, 5).Value = x.Gerencia ?? "";
+            wd.Cell(d, 6).Value = x.Policial;
+            wd.Cell(d, 7).Value = x.Matricula ?? "";
+            wd.Cell(d, 8).Value = x.Local ?? "";
+            wd.Cell(d, 9).Value = x.Detento ?? "";
+            wd.Cell(d, 10).Value = x.Motivo ?? "";
+            if (x.Valor is { } v) { wd.Cell(d, 11).Value = v; Moeda(wd.Cell(d, 11)); }
+            d++;
+        }
+        return Salvar(wb);
+    }
+
+    // ------------------------------------------------------------------ fechamento SAD (fase 3)
+
+    /// <summary>
+    /// Matrícula "18424740/01" → (18424740, 1). Conferido no modelo da SAD de 10/11/2026: as 1.113 matrículas do
+    /// arquivo batem com o login do legado (matrícula sem o vínculo + número do vínculo).
+    /// </summary>
+    public static (long Matricula, int Vinculo)? MatriculaSad(string? matricula)
+    {
+        if (string.IsNullOrWhiteSpace(matricula)) return null;
+        var partes = matricula.Split('/', 2);
+        if (partes.Length != 2) return null;
+        var m = Seap.Compartilhado.Seguranca.CifraDelphi.SomenteDigitos(partes[0]);
+        var v = Seap.Compartilhado.Seguranca.CifraDelphi.SomenteDigitos(partes[1]);
+        return m.Length is >= 3 and <= 12 && v.Length is >= 1 and <= 3 ? (long.Parse(m), int.Parse(v)) : null;
+    }
+
+    /// <summary>
+    /// Arquivo de frequências do mês no layout da SAD (aba tabela_final, sem cabeçalho): FREQUENCIAS, matrícula,
+    /// vínculo, data início, data fim, quantidade, PJES, rubrica. Uma linha por policial e data (dia e noite na mesma
+    /// data somam 2 na quantidade). Sem serviço ordinário. Quem não tem matrícula no formato vai para a aba Pendências.
+    /// </summary>
+    public async Task<byte[]> SadAsync(DateOnly mesQualquer)
+    {
+        var (ini, fim) = Mes(mesQualquer);
+        var linhas = (await RealizadasAsync(ini, fim)).Where(l => !l.Ordinario).ToList();
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("tabela_final");
+        var r = 1;
+        var pendentes = new List<(string Nome, string? Matricula, int Quantidade)>();
+        foreach (var g in linhas.GroupBy(l => l.ServidorId))
+        {
+            var f = g.First();
+            if (MatriculaSad(f.Matricula) is not { } mv) { pendentes.Add((f.Nome, f.Matricula, g.Count())); continue; }
+            foreach (var dia in g.GroupBy(l => l.Data).OrderBy(x => x.Key))
+            {
+                var data = dia.Key.ToDateTime(TimeOnly.MinValue);
+                ws.Cell(r, 1).Value = "FREQUENCIAS";
+                ws.Cell(r, 2).Value = mv.Matricula;
+                ws.Cell(r, 3).Value = mv.Vinculo;
+                ws.Cell(r, 4).Value = data;
+                ws.Cell(r, 5).Value = data;
+                ws.Cell(r, 6).Value = dia.Count();
+                ws.Cell(r, 7).Value = "PJES";
+                ws.Cell(r, 8).Value = _p.RubricaSad;
+                r++;
+            }
+        }
+        ws.Range(1, 4, Math.Max(1, r - 1), 5).Style.DateFormat.Format = "dd/mm/yyyy";
+        if (pendentes.Count > 0)
+        {
+            var wp = wb.Worksheets.Add("Pendências");
+            Titulo(wp, $"PJES · pendências do arquivo da SAD · {ini:MM/yyyy}", "Policiais sem matrícula no formato 1234567/01: corrigir o cadastro e gerar de novo. Não estão na aba tabela_final.");
+            Cabecalho(wp, 4, "Nome", "Matrícula no cadastro", "PJES no mês");
+            var p = 5;
+            foreach (var x in pendentes.OrderBy(x => x.Nome))
+            {
+                wp.Cell(p, 1).Value = x.Nome;
+                wp.Cell(p, 2).Value = x.Matricula ?? "";
+                wp.Cell(p, 3).Value = x.Quantidade;
+                p++;
+            }
+            wp.Columns().AdjustToContents(1, 400, 10, 80);
+        }
+        ws.Columns().AdjustToContents();
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
 
     /// <summary>Relatório completo do mês (base do pagamento): um policial por linha, com as datas de cada tipo.</summary>
     public async Task<byte[]> CompletoAsync(DateOnly mesQualquer)

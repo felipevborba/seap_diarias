@@ -15,6 +15,9 @@ import PrimeiroAcesso from './pages/PrimeiroAcesso';
 import EscalaImpressao from './pages/EscalaImpressao';
 import ReforcosImpressao from './pages/ReforcosImpressao';
 import Modalidades from './pages/Modalidades';
+import Gerencias from './pages/Gerencias';
+import GerencialImpressao from './pages/GerencialImpressao';
+import MapaCustodiasImpressao from './pages/MapaCustodiasImpressao';
 import RelatoriosPjes from './pages/RelatoriosPjes';
 import { Avisos, Fiscalizacoes, Sobreaviso } from './pages/Comunicacao';
 import { EscalaPublicada, LancarDatas, MinhasEscalas, PortalInicio, Vagas } from './pages/portal/Portal';
@@ -34,6 +37,8 @@ const rotas = [
   { path: '/escala/imprimir', element: <EscalaImpressao /> },
   { path: '/portal/escala/imprimir', element: <EscalaImpressao portal /> },
   { path: '/reforcos/imprimir', element: <ReforcosImpressao /> },
+  { path: '/relatorios/gerencial/imprimir', element: <GerencialImpressao /> },
+  { path: '/custodias/mapa/imprimir', element: <MapaCustodiasImpressao /> },
   { path: '/portal/reforcos/imprimir', element: <ReforcosImpressao portal /> },
   {
     element: <Layout />,
@@ -62,6 +67,7 @@ const rotas = [
       { path: '/locais', element: <Locais /> },
       { path: '/regioes', element: <Regioes /> },
       { path: '/modalidades', element: <Modalidades /> },
+      { path: '/gerencias', element: <Gerencias /> },
       { path: '/usuarios', element: <Usuarios /> },
       { path: '/auditoria', element: <Auditoria /> },
     ],

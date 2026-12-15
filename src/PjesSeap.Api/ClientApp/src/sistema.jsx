@@ -50,6 +50,7 @@ export const SISTEMA = {
     { para: '/locais', icone: 'domain', rotulo: 'Hospitais e fóruns', perfis: CENTRAL },
     { para: '/regioes', icone: 'map', rotulo: 'Regiões de atuação', perfis: CENTRAL },
     { para: '/modalidades', icone: 'payments', rotulo: 'Modalidades e valores', perfis: CENTRAL },
+    { para: '/gerencias', icone: 'account_tree', rotulo: 'Gerências', perfis: CENTRAL },
     { secao: 'Administração', perfis: ['ADMIN'] },
     { para: '/usuarios', icone: 'group', rotulo: 'Usuários e Acessos', perfis: ['ADMIN'] },
     { para: '/auditoria', icone: 'history', rotulo: 'Auditoria', perfis: ['ADMIN'] },
@@ -70,7 +71,7 @@ export const SISTEMA = {
   outrosPerfis: [{ valor: 'POLICIAL', rotulo: 'Policial penal' }, { valor: 'SUPERVISOR', rotulo: 'Supervisor da unidade' }],
   auditoria: {
     entidades: {
-      escala: 'Escala', aviso: 'Aviso', sobreaviso: 'Sobreaviso', disponibilidade: 'Disponibilidade', publicacao: 'Publicação da escala', cota: 'Cota', teto_mensal: 'Teto mensal', modalidade: 'Modalidade', valor: 'Valor do PJES',
+      escala: 'Escala', aviso: 'Aviso', sobreaviso: 'Sobreaviso', disponibilidade: 'Disponibilidade', publicacao: 'Publicação da escala', cota: 'Cota', teto_mensal: 'Teto mensal', modalidade: 'Modalidade', valor: 'Valor do PJES', gerencia: 'Gerência', unidade_gerencia: 'Unidade da gerência',
       custodia: 'Custódia', detento: 'Detento', policial: 'Policial (PJES)', bloqueio: 'Bloqueio',
       regiao: 'Região de atuação', local: 'Hospital ou fórum', usuario_perfil: 'Acesso de usuário', usuario: 'Usuário',
     },

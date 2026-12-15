@@ -41,3 +41,19 @@ public class Local : IAuditavel
     /// <summary>Id na tabela de locais do legado (unidade_id da escala e das custódias).</summary>
     public int? LegadoLocalId { get; set; }
 }
+
+/// <summary>Gerência da SEAP, para agrupar unidades nos relatórios do PJES.</summary>
+public class Gerencia : IAuditavel
+{
+    public int Id { get; set; }
+    public string Nome { get; set; } = null!;
+    public string? Sigla { get; set; }
+    public bool Ativa { get; set; } = true;
+}
+
+/// <summary>Unidade prisional (public.unidade) ligada a uma gerência.</summary>
+public class UnidadeGerencia : IAuditavel
+{
+    public int UnidadeId { get; set; }
+    public int GerenciaId { get; set; }
+}

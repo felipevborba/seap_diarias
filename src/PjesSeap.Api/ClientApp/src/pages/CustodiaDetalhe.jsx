@@ -44,7 +44,7 @@ export default function CustodiaDetalhe() {
     e.preventDefault();
     const r = form.tipo === 'reabrir'
       ? await api.post(`/api/custodias/${id}/reabertura`, { motivo: form.motivo })
-      : await api.put(`/api/custodias/${id}/correcao`, { dataEntrada: form.dataEntrada, dataSaida: internado ? null : form.dataSaida, interior: form.interior, motivo: form.motivo });
+      : await api.put(`/api/custodias/${id}/correcao`, { dataEntrada: form.dataEntrada, dataSaida: internado ? null : form.dataSaida, interior: form.interior, motivo: form.motivo, pelaUnidade: form.pelaUnidade });
     if (!r.success) { setErroForm(r.message); return; }
     avisar(r.message);
     setForm(null);
@@ -67,7 +67,7 @@ export default function CustodiaDetalhe() {
         <div className="xl:col-span-2 flex flex-col gap-gutter-grid">
           <section className="cartao p-padding-card">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-2"><SeloSituacao situacao={c.situacao} />{c.interior ? <Selo>Custodiante: interior</Selo> : <Selo>Custodiante: capital</Selo>}</div>
+              <div className="flex items-center gap-2"><SeloSituacao situacao={c.situacao} />{c.interior ? <Selo>Interior</Selo> : <Selo>Capital</Selo>}{c.pelaUnidade ? <Selo cor="amarelo">Acompanhada pela unidade (sem escala da Central)</Selo> : <Selo>Acompanhada pela Central</Selo>}</div>
               {opera && (
                 <div className="flex flex-wrap gap-2">
                   {internado && (
@@ -78,7 +78,7 @@ export default function CustodiaDetalhe() {
                     </>
                   )}
                   {!internado && <button type="button" className="btn-secundario" onClick={() => { setErroForm(''); setForm({ tipo: 'reabrir', motivo: '' }); }}><Icone nome="undo" /> Reabrir</button>}
-                  <button type="button" className="btn-secundario" onClick={() => { setErroForm(''); setForm({ tipo: 'corrigir', dataEntrada: c.dataEntrada, dataSaida: c.dataSaida || '', interior: c.interior, motivo: '' }); }}>
+                  <button type="button" className="btn-secundario" onClick={() => { setErroForm(''); setForm({ tipo: 'corrigir', dataEntrada: c.dataEntrada, dataSaida: c.dataSaida || '', interior: c.interior, pelaUnidade: c.pelaUnidade, motivo: '' }); }}>
                     <Icone nome="edit_note" /> Corrigir
                   </button>
                 </div>
@@ -159,7 +159,8 @@ export default function CustodiaDetalhe() {
               <div className="grid grid-cols-2 gap-form-element-gap">
                 <Campo rotulo="Entrada *"><CampoData required max={hojeIso()} value={form.dataEntrada} onChange={(e) => setForm({ ...form, dataEntrada: e.target.value })} /></Campo>
                 {!internado && <Campo rotulo="Saída *"><CampoData required min={form.dataEntrada} max={hojeIso()} value={form.dataSaida} onChange={(e) => setForm({ ...form, dataSaida: e.target.value })} /></Campo>}
-                <label className="col-span-2 inline-flex items-center gap-2"><input type="checkbox" checked={form.interior} onChange={(e) => setForm({ ...form, interior: e.target.checked })} /> Custodiante do interior (não da Central)</label>
+                <label className="col-span-2 inline-flex items-center gap-2"><input type="checkbox" checked={form.interior} onChange={(e) => setForm({ ...form, interior: e.target.checked })} /> Hospital do interior</label>
+                <label className="col-span-2 inline-flex items-center gap-2"><input type="checkbox" checked={form.pelaUnidade} onChange={(e) => setForm({ ...form, pelaUnidade: e.target.checked })} /> Acompanhada pela própria unidade prisional (sem escala da Central)</label>
               </div>
             )}
             <Campo rotulo="Motivo *"><input className="campo" required maxLength={500} value={form.motivo} onChange={(e) => setForm({ ...form, motivo: e.target.value })} /></Campo>
