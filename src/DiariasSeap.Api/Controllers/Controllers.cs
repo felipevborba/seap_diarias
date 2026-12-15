@@ -1,55 +1,15 @@
 using System.Security.Claims;
-using DiariasSeap.Api.Infra;
 using DiariasSeap.Api.Servicos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Seap.Compartilhado.Acesso;
 using Seap.Compartilhado.Seguranca;
+using Seap.Compartilhado.Web;
 
 namespace DiariasSeap.Api.Controllers;
 
 // Controllers finos: validação e regras ficam nos serviços; erros viram ApiResponse no TratamentoErrosFilter.
-
-[ApiController]
-[Route("api/auth")]
-public class AuthController : ControllerBase
-{
-    private readonly AuthService _auth;
-    private readonly UsuariosService _usuarios;
-
-    public AuthController(AuthService auth, UsuariosService usuarios)
-    {
-        _auth = auth;
-        _usuarios = usuarios;
-    }
-
-    /// <summary>Área pública: único endpoint de negócio acessível sem token.</summary>
-    [HttpPost("login")]
-    [AllowAnonymous]
-    [EnableRateLimiting("login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequest req)
-        => this.Sucesso(await _auth.EntrarAsync(req), "Login realizado com sucesso.");
-
-    /// <summary>Qualquer perfil troca a própria senha; exige a atual, com limite de tentativas próprio.</summary>
-    [HttpPost("senha")]
-    [Authorize]
-    [EnableRateLimiting("senha")]
-    public async Task<IActionResult> AlterarSenha([FromBody] AlterarSenhaRequest req)
-    {
-        await _usuarios.AlterarPropriaSenhaAsync(int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!), req);
-        return this.Sucesso("Senha alterada.", "Senha alterada. Ela também vale para a Carteira Funcional.");
-    }
-
-    [HttpGet("sessao")]
-    [Authorize]
-    public IActionResult Sessao() => this.Sucesso(new
-    {
-        UsuarioId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!),
-        Nome = User.FindFirstValue(ClaimTypes.Name),
-        Matricula = User.FindFirstValue(ClaimsSeap.Matricula),
-        Perfil = User.FindFirstValue(ClaimTypes.Role)
-    });
-}
 
 [ApiController]
 [Route("api/diarias")]
@@ -244,26 +204,6 @@ public class CadastrosController : ControllerBase
 }
 
 [ApiController]
-[Route("api/localidades")]
-[Authorize]
-public class LocalidadesController : ControllerBase
-{
-    private readonly LocalidadesService _svc;
-
-    public LocalidadesController(LocalidadesService svc) => _svc = svc;
-
-    [HttpGet("ufs")]
-    public async Task<IActionResult> Ufs() => this.Sucesso(await _svc.UfsAsync());
-
-    [HttpGet("unidades")]
-    public async Task<IActionResult> Unidades() => this.Sucesso(await _svc.UnidadesAsync());
-
-    [HttpGet("municipios")]
-    public async Task<IActionResult> Municipios([FromQuery] string? busca, [FromQuery] int? ufId)
-        => this.Sucesso(await _svc.MunicipiosAsync(busca, ufId));
-}
-
-[ApiController]
 [Route("api/relatorios")]
 [Authorize]
 public class RelatoriosController : ControllerBase
@@ -289,9 +229,6 @@ public class RelatoriosController : ControllerBase
     [HttpGet("dashboard")]
     public async Task<IActionResult> Dashboard([FromQuery] RelatorioFiltro f) => this.Sucesso(await _svc.DashboardAsync(f));
 
-    [HttpGet("auditoria")]
-    [Authorize(Policy = Politicas.Gestao)]
-    public async Task<IActionResult> Auditoria([FromQuery] AuditoriaFiltro f) => this.Sucesso(await _svc.AuditoriaAsync(f));
 }
 
 [ApiController]
@@ -315,50 +252,4 @@ public class AnalisesController : ControllerBase
     [HttpGet("serie")]
     public async Task<IActionResult> Serie([FromQuery] RelatorioFiltro f, [FromQuery] string? baseData)
         => this.Sucesso(await _svc.SerieAsync(f, baseData == "cadastro"));
-}
-
-[ApiController]
-[Route("api/usuarios")]
-[Authorize(Policy = Politicas.Gestao)]
-public class UsuariosController : ControllerBase
-{
-    private readonly UsuariosService _svc;
-
-    public UsuariosController(UsuariosService svc) => _svc = svc;
-
-    [HttpGet]
-    public async Task<IActionResult> Listar([FromQuery] string? busca, [FromQuery] bool somenteComAcesso = true,
-        [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
-        => this.Sucesso(await _svc.ListarAsync(busca, somenteComAcesso, page, pageSize));
-
-    [HttpGet("configuracao")]
-    public IActionResult Configuracao() => this.Sucesso(new { _svc.CriacaoPermitida });
-
-    [HttpPut("{id:int}/perfil")]
-    public async Task<IActionResult> DefinirPerfil(int id, [FromBody] DefinirPerfilRequest req)
-    {
-        int? atual = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var u) ? u : null;
-        await _svc.DefinirPerfilAsync(id, req.Perfil, atual);
-        return this.Sucesso(true, req.Perfil == null ? "Acesso revogado." : "Perfil atualizado.");
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> Criar([FromBody] CriarUsuarioRequest req)
-        => this.Sucesso(await _svc.CriarAsync(req), "Usuário criado.");
-
-    [HttpPut("{id:int}")]
-    public async Task<IActionResult> Editar(int id, [FromBody] EditarUsuarioRequest req)
-    {
-        int? atual = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var u) ? u : null;
-        await _svc.EditarAsync(id, req, atual);
-        return this.Sucesso(true, "Usuário atualizado.");
-    }
-
-    [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Excluir(int id)
-    {
-        int? atual = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var u) ? u : null;
-        var r = await _svc.ExcluirAsync(id, atual);
-        return this.Sucesso(r, r.Mensagem);
-    }
 }

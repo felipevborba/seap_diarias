@@ -1,12 +1,13 @@
 using DiariasSeap.Api.Modelos;
 using Microsoft.EntityFrameworkCore;
+using Seap.Compartilhado.Acesso;
 using Seap.Compartilhado.Auditoria;
 using Seap.Compartilhado.Dados;
 using Seap.Compartilhado.Modelos;
 
 namespace DiariasSeap.Api.Dados;
 
-public class DiariasContext : DbContext
+public class DiariasContext : DbContext, IContextoSeap
 {
     public const string Schema = "diarias";
     public const string Modulo = "DIARIAS";

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import api from '../api';
-import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Selo, Vazio, useAviso } from '../components/ui';
+import api from '@seap/api';
+import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Selo, Vazio, useAviso } from '@seap/components/ui';
 import { CLASSES_BENEFICIARIO, fmtNumero } from '../lib/formato';
 import { useDados } from '../lib/useDados';
 

@@ -1,57 +1,111 @@
-// PJES SEAP — fase 0: serviço de verificação da publicação.
-// Confirma que pjes.seap.pe.gov.br chega ao servidor na porta 4445 (gateway da SEAP -> Kestrel) antes de
-// começarmos os módulos. Não acessa o banco; as estruturas do PJES (schema "pjes") virão nas próximas etapas,
-// reaproveitando Seap.Compartilhado como as Diárias.
-using System.Reflection;
+// PJES SEAP (Central de Custódia): mesmo banco, usuários, auditoria e telas comuns das Diárias (Seap.Compartilhado
+// e src/Seap.Web). Publicado em pjes.seap.pe.gov.br -> servidor:4445.
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using PjesSeap.Api.Dados;
+using PjesSeap.Api.Servicos;
+using Seap.Compartilhado.Acesso;
+using Seap.Compartilhado.Auditoria;
+using Seap.Compartilhado.Modelos;
+using Seap.Compartilhado.Seguranca;
+using Seap.Compartilhado.Web;
 
 var builder = WebApplication.CreateBuilder(args);
-var app = builder.Build();
 
-var versao = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
-var iniciadoEm = DateTimeOffset.UtcNow;
+// ---- Configuração obrigatória (sem valores padrão embutidos no código) ----
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection não configurada.");
+var jwt = builder.Configuration.GetSection("JwtSettings").Get<JwtOptions>() ?? new JwtOptions();
+jwt.Validar();
+builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("JwtSettings"));
 
-// O que o gateway entregou: host pedido e esquema original (https no link oficial).
-RequisicaoRecebida Requisicao(HttpRequest r) => new(
-    r.Headers["X-Forwarded-Host"].FirstOrDefault() ?? r.Host.Value ?? "",
-    r.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? r.Scheme,
-    r.Headers.ContainsKey("X-Forwarded-For"));
+// ---- Dados + auditoria transversal ----
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IUsuarioAtual, UsuarioAtualHttp>();
+builder.Services.AddScoped(sp => new AuditoriaInterceptor(sp.GetRequiredService<IUsuarioAtual>(), PjesContext.Modulo));
+builder.Services.AddDbContext<PjesContext>((sp, o) => o
+    .UseNpgsql(connectionString)
+    .AddInterceptors(sp.GetRequiredService<AuditoriaInterceptor>()));
 
-app.MapGet("/api/saude", (HttpRequest r) => Results.Ok(new
+// ---- Serviços ----
+builder.Services.AddSingleton<TokenService>();
+builder.Services.AddAcessoSeap<PjesContext>(new ModuloSeap(PjesContext.Modulo, "PJES", Perfis.Todos));
+builder.Services.AddScoped<CadastrosService>();
+builder.Services.AddScoped<PoliciaisService>();
+builder.Services.AddScoped<CustodiasService>();
+builder.Services.AddScoped<EscalaService>();
+builder.Services.AddScoped<CotasService>();
+builder.Services.AddScoped<AcessoPolicialService>();
+builder.Services.AddScoped<PortalService>();
+builder.Services.AddScoped<RelatoriosService>();
+builder.Services.AddScoped<ComunicacaoService>();
+builder.Services.Configure<PjesSeap.Api.Modelos.ParametrosPjes>(builder.Configuration.GetSection("Pjes"));
+
+// Constraints com mensagem própria (a validação do serviço vem antes; o banco garante).
+builder.Services.AddSingleton(new MensagensConstraint
 {
-    status = "ok",
-    sistema = "PJES SEAP",
-    fase = "verificação de publicação",
-    versao,
-    iniciadoEm,
-    requisicao = Requisicao(r),
-}));
-
-app.MapGet("/", (HttpRequest r) =>
-{
-    var req = Requisicao(r);
-    var html = $$"""
-        <!doctype html>
-        <html lang="pt-BR">
-        <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>PJES SEAP</title>
-        <style>
-          body { font-family: system-ui, sans-serif; margin: 0; background: #f6f7fb; color: #1b1f2a; }
-          main { max-width: 640px; margin: 12vh auto; padding: 32px; background: #fff; border-radius: 12px;
-                 box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-          h1 { margin: 0 0 4px; color: #001b44; } p { line-height: 1.5; }
-          code { background: #eef1f7; padding: 2px 6px; border-radius: 4px; }
-          .ok { color: #1a7f37; font-weight: 600; }
-        </style></head>
-        <body><main>
-          <h1>PJES · Central de Custódia</h1>
-          <p>Secretaria de Administração Penitenciária de Pernambuco</p>
-          <p class="ok">Publicação verificada: o endereço oficial está chegando ao servidor do PJES.</p>
-          <p>Sistema em construção. Host recebido: <code>{{req.Host}}</code> · protocolo: <code>{{req.Esquema}}</code> · versão <code>{{versao}}</code></p>
-        </main></body></html>
-        """;
-    return Results.Content(html, "text/html; charset=utf-8");
+    ["ix_custodia_internado"] = "O detento já está internado em outra custódia.",
+    ["ix_detento_prontuario"] = "Já existe detento com este prontuário.",
+    ["ix_escala_policial_turno"] = "O policial já está escalado nesta data e turno.",
+    ["ix_disponibilidade"] = "Data já lançada para este turno e tipo.",
+    ["ix_publicacao"] = "Esta escala já está publicada.",
 });
 
-app.Run();
+builder.Services.AddControllers(o => o.Filters.Add<TratamentoErrosFilter>())
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-record RequisicaoRecebida(string Host, string Esquema, bool ViaGateway);
+// ---- Autenticação: Issuer/Audience próprios, tokens das Diárias e da Carteira não valem aqui ----
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(o => o.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuer = true,
+        ValidateAudience = true,
+        ValidateLifetime = true,
+        ValidateIssuerSigningKey = true,
+        ValidIssuer = jwt.Issuer,
+        ValidAudience = jwt.Audience,
+        IssuerSigningKey = jwt.Chave(),
+        ClockSkew = TimeSpan.FromMinutes(1)
+    });
+builder.Services.AddAuthorization(PjesSeap.Api.Controllers.PoliticasPjes.Registrar);
+
+// O login fica exposto na internet (pjes.seap.pe.gov.br): limita tentativas por IP.
+// - login/senha (usuários da Central e troca de senha): 10 por minuto por IP.
+// - Portal do policial: às 16h centenas de policiais entram juntos, muitos atrás do mesmo IP (rede da unidade, VPN,
+//   operadora do celular). O limite por IP é largo e serve só contra varredura; a proteção por conta é o bloqueio de
+//   15 minutos depois de 5 senhas erradas (AcessoPolicialService). O primeiro acesso, que confere dados pessoais,
+//   fica no meio-termo.
+var limitesPorIp = new Dictionary<string, int> { ["login"] = 10, ["senha"] = 10, ["login-portal"] = 120, ["primeiro-acesso"] = 30 };
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    foreach (var (politica, limite) in limitesPorIp)
+        o.AddPolicy(politica, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = limite, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+
+var app = builder.Build();
+
+// Atrás do gateway: confia em X-Forwarded-* só do loopback e dos IPs de Proxy:IpsConfiaveis.
+var forwarded = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto };
+foreach (var ip in app.Configuration.GetSection("Proxy:IpsConfiaveis").Get<string[]>() ?? [])
+    forwarded.KnownProxies.Add(System.Net.IPAddress.Parse(ip));
+app.UseForwardedHeaders(forwarded);
+
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers();
+app.MapGet("/api/saude", () => Results.Ok(new { status = "ok", sistema = "PJES SEAP" })).AllowAnonymous();
+app.MapFallbackToFile("index.html");
+
+await app.AplicarSchemasAsync(PjesContext.Modulo, typeof(PjesContext).Assembly);
+app.Run();

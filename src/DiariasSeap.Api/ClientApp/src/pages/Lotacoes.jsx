@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import api from '../api';
-import { usePerfil } from '../components/layout/Layout';
-import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Vazio, useAviso } from '../components/ui';
+import api from '@seap/api';
+import { usePerfil } from '@seap/components/layout/Layout';
+import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Vazio, useAviso } from '@seap/components/ui';
 import { fmtNumero } from '../lib/formato';
 import { useDados } from '../lib/useDados';
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import api from '../api';
-import { Permitido, usePerfil } from '../components/layout/Layout';
-import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Paginacao, Selo, Vazio, useAviso } from '../components/ui';
+import api from '@seap/api';
+import { Permitido, usePerfil } from '@seap/components/layout/Layout';
+import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Paginacao, Selo, Vazio, useAviso } from '@seap/components/ui';
 import { CLASSES_BENEFICIARIO, VINCULOS, fmtCpf, mascaraCpf } from '../lib/formato';
 import { useCargos, useDados, useUnidades } from '../lib/useDados';
 

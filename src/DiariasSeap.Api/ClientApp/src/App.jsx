@@ -1,8 +1,12 @@
 import React from 'react';
 import { Navigate, useRoutes } from 'react-router-dom';
-import Layout from './components/layout/Layout';
-import { AvisoProvider } from './components/ui';
-import Login from './pages/Login';
+import Layout from '@seap/components/layout/Layout';
+import { AvisoProvider } from '@seap/components/ui';
+import Login from '@seap/pages/Login';
+import Usuarios from '@seap/pages/Usuarios';
+import Auditoria from '@seap/pages/Auditoria';
+import { SistemaProvider } from '@seap/sistema';
+import { SISTEMA } from './sistema';
 import Painel from './pages/Painel';
 import Diarias from './pages/Diarias';
 import DiariaForm from './pages/DiariaForm';
@@ -14,8 +18,6 @@ import TabelaValores from './pages/TabelaValores';
 import Regioes from './pages/Regioes';
 import Cargos from './pages/Cargos';
 import Lotacoes from './pages/Lotacoes';
-import Usuarios from './pages/Usuarios';
-import Auditoria from './pages/Auditoria';
 
 const rotas = [
   // Área pública: somente o login.
@@ -44,5 +46,5 @@ const rotas = [
 ];
 
 export default function App() {
-  return <AvisoProvider>{useRoutes(rotas)}</AvisoProvider>;
+  return <SistemaProvider valor={SISTEMA}><AvisoProvider>{useRoutes(rotas)}</AvisoProvider></SistemaProvider>;
 }

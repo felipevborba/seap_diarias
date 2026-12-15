@@ -26,7 +26,7 @@ EXTRA=(); [ "$MODO" = confirmar ] && EXTRA=(--confirmar)
 (
   ConnectionStrings__DefaultConnection=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ConnectionStrings"]["DefaultConnection"])' "$CARTEIRA_CFG")
   export ConnectionStrings__DefaultConnection
-  exec nohup ./app/DiariasSeap.Migracao --dados app/dados --relatorios "relatorios_${TS}_${MODO}" "${EXTRA[@]}" >> "$LOG" 2>&1 < /dev/null
+  exec nohup "./app/$(cat app/MIGRADOR 2>/dev/null || echo DiariasSeap.Migracao)" --dados app/dados --relatorios "relatorios_${TS}_${MODO}" "${EXTRA[@]}" >> "$LOG" 2>&1 < /dev/null
 ) &
 echo $! > migracao.pid
 echo ">> Migração ($MODO) iniciada no servidor, pid $!. Log: $(pwd)/$LOG"

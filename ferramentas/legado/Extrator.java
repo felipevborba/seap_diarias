@@ -26,6 +26,7 @@ public class Extrator {
 
     static final Properties PROPS = new Properties();
     static final int LOTE = 2000, TENTATIVAS = 30;
+    static final java.util.regex.Pattern SENSIVEL = java.util.regex.Pattern.compile("senha|password|sessao|session|token", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     public static void main(String[] args) throws Exception {
         try (InputStream in = new FileInputStream("legado.properties")) { PROPS.load(in); }
@@ -210,6 +211,8 @@ public class Extrator {
             if (i > 1) sb.append(',');
             json(sb, md.getColumnLabel(i));
             sb.append(':');
+            // Credenciais do legado (senha/sessão por linha em várias tabelas do PJES) nunca saem do banco.
+            if (SENSIVEL.matcher(md.getColumnLabel(i)).find()) { sb.append("null"); continue; }
             int tipo = md.getColumnType(i);
             if (tipo == Types.BLOB || tipo == Types.LONGVARBINARY || tipo == Types.VARBINARY || tipo == Types.BINARY) {
                 byte[] b = rs.getBytes(i);

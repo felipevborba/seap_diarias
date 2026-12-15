@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import CampoData from '../components/ui/CampoData';
+import CampoData from '@seap/components/ui/CampoData';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import api from '../api';
-import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, useAviso } from '../components/ui';
-import { SeletorMunicipio, SeletorServidor } from '../components/ui/Seletores';
+import api from '@seap/api';
+import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, useAviso } from '@seap/components/ui';
+import { SeletorMunicipio, SeletorServidor } from '@seap/components/ui/Seletores';
 import { diasEntre, fmtData, fmtMoeda, fmtNumero } from '../lib/formato';
 import { useTipos } from '../lib/useDados';
 

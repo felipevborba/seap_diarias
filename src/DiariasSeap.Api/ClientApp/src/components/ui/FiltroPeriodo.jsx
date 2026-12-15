@@ -1,5 +1,5 @@
 import React from 'react';
-import CampoData from './CampoData';
+import CampoData from '@seap/components/ui/CampoData';
 
 // Filtro de período dos painéis: intervalo (atalhos ou personalizado) + qual data considerar
 // (data da diária = período da viagem; data do cadastro = quando foi lançada).

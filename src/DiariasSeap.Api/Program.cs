@@ -1,14 +1,16 @@
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using DiariasSeap.Api.Dados;
-using DiariasSeap.Api.Infra;
 using DiariasSeap.Api.Servicos;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Seap.Compartilhado.Acesso;
 using Seap.Compartilhado.Auditoria;
+using Seap.Compartilhado.Modelos;
 using Seap.Compartilhado.Seguranca;
+using Seap.Compartilhado.Web;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -29,11 +31,14 @@ builder.Services.AddDbContext<DiariasContext>((sp, o) => o
 
 // ---- Serviços ----
 builder.Services.AddSingleton<TokenService>();
-builder.Services.AddScoped<AuthService>();
-builder.Services.AddScoped<UsuariosService>();
+builder.Services.AddAcessoSeap<DiariasContext>(new ModuloSeap(DiariasContext.Modulo, "Diárias", Perfis.Todos));
+builder.Services.AddSingleton(new MensagensConstraint
+{
+    ["diaria_periodo_sem_sobreposicao"] = "O servidor já possui diária lançada em uma das datas informadas.",
+    ["valor_diaria_vigencia_excl"] = "Já existe valor cadastrado para essa combinação de tipo, vínculo e cargo com vigência sobreposta.",
+});
 builder.Services.AddScoped<ServidoresService>();
 builder.Services.AddScoped<CadastrosService>();
-builder.Services.AddScoped<LocalidadesService>();
 builder.Services.AddScoped<TabelaValores>();
 builder.Services.AddScoped<DiariasService>();
 builder.Services.AddScoped<RelatoriosService>();
@@ -94,5 +99,5 @@ app.MapControllers();
 app.MapGet("/api/saude", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapFallbackToFile("index.html");
 
-await app.AplicarSchemasAsync();
+await app.AplicarSchemasAsync(DiariasContext.Modulo, typeof(DiariasContext).Assembly);
 app.Run();

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../api';
-import { Permitido } from '../components/layout/Layout';
-import { Alerta, CabecalhoPagina, Carregando, Icone } from '../components/ui';
-import { BarrasHorizontais, Indicador } from '../components/ui/Graficos';
+import api from '@seap/api';
+import { Permitido } from '@seap/components/layout/Layout';
+import { Alerta, CabecalhoPagina, Carregando, Icone } from '@seap/components/ui';
+import { BarrasHorizontais, Indicador } from '@seap/components/ui/Graficos';
 import { ColunasSerie } from '../components/ui/GraficosAnalise';
 import { FiltroPeriodo, periodoParaFiltro } from '../components/ui/FiltroPeriodo';
 import { fmtMoeda, fmtNumero } from '../lib/formato';

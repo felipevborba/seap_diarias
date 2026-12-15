@@ -1,5 +1,5 @@
 import React from 'react';
-import { Selo } from './index';
+import { Selo } from '@seap/components/ui';
 
 // Sem etapa de aprovação: lançar = aprovar. Pendentes, rejeitadas e canceladas só existem em registros antigos.
 export const SITUACOES = [

@@ -1,0 +1,199 @@
+import React, { useState } from 'react';
+import api from '@seap/api';
+import { usePerfil } from '@seap/components/layout/Layout';
+import { Alerta, AutoComplete, CabecalhoPagina, Campo, Carregando, Icone, Modal, Paginacao, Selo, Vazio, useAviso } from '@seap/components/ui';
+import CampoData from '@seap/components/ui/CampoData';
+import { fmtData, fmtDataHora, hojeIso } from '@seap/lib/formato';
+import { useDados } from '@seap/lib/useDados';
+import { SeloEscala, TURNOS, buscarPolicial, inicioMesIso, rotuloTurno } from '../lib/custodia';
+import { SeletorMes, mesDe, mesIso } from './Cotas';
+import { Ocorrencia } from './Escala';
+
+/** Mural oficial. Central publica e exclui; o policial lê (portal). */
+export function Avisos({ portal = false }) {
+  const perfil = usePerfil();
+  const opera = !portal && (perfil === 'ADMIN' || perfil === 'OPERADOR');
+  const avisar = useAviso();
+  const [filtro, setFiltro] = useState({ busca: '', de: '', ate: '' });
+  const [pagina, setPagina] = useState(1);
+  const { dados, carregando, erro, recarregar } = useDados(portal ? '/api/portal/avisos' : '/api/avisos', { ...filtro, page: pagina, pageSize: 30 });
+  const [texto, setTexto] = useState(null);
+  const set = (k) => (e) => { setFiltro({ ...filtro, [k]: e.target.value }); setPagina(1); };
+
+  const publicar = async (e) => {
+    e.preventDefault();
+    const r = await api.post('/api/avisos', { texto });
+    avisar(r.message, r.success ? 'sucesso' : 'erro');
+    if (r.success) { setTexto(null); recarregar(); }
+  };
+  const excluir = async (a) => {
+    if (!window.confirm('Excluir este aviso do mural? Ele continua no histórico.')) return;
+    const r = await api.del(`/api/avisos/${a.id}`);
+    avisar(r.message, r.success ? 'sucesso' : 'erro');
+    recarregar();
+  };
+
+  return (
+    <>
+      <CabecalhoPagina titulo="Avisos" subtitulo="Canal oficial da Central de Custódia: altas, óbitos, transferências, dispensas e autorizações."
+        acoes={opera && <button type="button" className="btn-primario" onClick={() => setTexto('')}><Icone nome="campaign" /> Novo aviso</button>} />
+      <div className="cartao p-4 mb-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+        <label className="flex flex-col gap-1.5"><span className="rotulo">Buscar</span><input className="campo" value={filtro.busca} onChange={set('busca')} placeholder="Nome do preso, hospital..." /></label>
+        <label className="flex flex-col gap-1.5"><span className="rotulo">De</span><CampoData value={filtro.de} onChange={set('de')} /></label>
+        <label className="flex flex-col gap-1.5"><span className="rotulo">Até</span><CampoData value={filtro.ate} min={filtro.de} onChange={set('ate')} /></label>
+      </div>
+      <Alerta className="mb-4">{erro}</Alerta>
+      {carregando && !dados ? <Carregando /> : !dados?.items.length ? <Vazio icone="campaign" texto="Nenhum aviso." /> : (
+        <>
+          <ul className="flex flex-col gap-2">
+            {dados.items.map((a) => (
+              <li key={a.id} className="cartao p-4 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-label-md text-label-md text-on-surface-variant mb-1">{fmtDataHora(a.publicadoEm)}{a.publicadoPor ? ` · ${a.publicadoPor}` : ''}</p>
+                  <p className="font-body-md text-body-md whitespace-pre-line break-words">{a.texto}</p>
+                </div>
+                {opera && <button type="button" className="btn-icone hover:!text-error shrink-0" aria-label="Excluir aviso" onClick={() => excluir(a)}><Icone nome="delete" /></button>}
+              </li>
+            ))}
+          </ul>
+          <div className="cartao mt-3"><Paginacao pagina={dados.page} totalPaginas={dados.totalPages} totalItens={dados.totalItems} onMudar={setPagina} /></div>
+        </>
+      )}
+      <Modal aberto={texto !== null} titulo="Novo aviso" onFechar={() => setTexto(null)} largura="max-w-2xl"
+        rodape={<><button type="button" className="btn-secundario" onClick={() => setTexto(null)}>Cancelar</button><button type="submit" form="form-aviso" className="btn-primario"><Icone nome="send" /> Publicar</button></>}>
+        <form id="form-aviso" onSubmit={publicar}>
+          <Campo rotulo="Aviso *"><textarea className="campo min-h-[160px]" required maxLength={4000} autoFocus value={texto || ''} onChange={(e) => setTexto(e.target.value)} /></Campo>
+        </form>
+      </Modal>
+    </>
+  );
+}
+
+/** Sobreaviso da Central: responsável fora do expediente e ocorrências do plantão, por dia. */
+export function Sobreaviso() {
+  const perfil = usePerfil();
+  const opera = perfil === 'ADMIN' || perfil === 'OPERADOR';
+  const avisar = useAviso();
+  const [mes, setMes] = useState(mesDe(inicioMesIso()));
+  const de = mesIso(mes);
+  const ate = (() => { const [a, m] = mes.split('-').map(Number); return new Date(a, m, 0).toISOString().slice(0, 10); })();
+  const { dados, carregando, erro, recarregar } = useDados('/api/sobreaviso', { de, ate });
+  const [form, setForm] = useState(null);
+  const [erroForm, setErroForm] = useState('');
+
+  const salvar = async (e) => {
+    e.preventDefault();
+    const r = await api.put('/api/sobreaviso', form);
+    if (!r.success) { setErroForm(r.message); return; }
+    avisar(r.message);
+    setForm(null);
+    recarregar();
+  };
+  const editar = (s) => { setErroForm(''); setForm(s ? { data: s.data, responsavel: s.responsavel, telefone: s.telefone || '', ocorrencias: s.ocorrencias || '' } : { data: hojeIso(), responsavel: '', telefone: '', ocorrencias: '' }); };
+
+  return (
+    <>
+      <CabecalhoPagina titulo="Sobreaviso" subtitulo="Quem responde pela Central à noite, nos fins de semana e feriados, e o que aconteceu no plantão. O responsável do dia aparece no portal dos policiais."
+        acoes={<>
+          <button type="button" className="btn-secundario" onClick={() => api.download('/api/sobreaviso/exportar', { de, ate }, `sobreaviso_${mes}.xlsx`)}><Icone nome="download" /> Relatório do mês</button>
+          {opera && <button type="button" className="btn-primario" onClick={() => editar(null)}><Icone nome="add" /> Registrar</button>}
+        </>} />
+      <div className="cartao p-4 mb-4"><SeletorMes mes={mes} onChange={setMes} /></div>
+      <Alerta className="mb-4">{erro}</Alerta>
+      {carregando && !dados ? <Carregando /> : !dados?.length ? <Vazio icone="nights_stay" texto="Nenhum sobreaviso registrado neste mês." /> : (
+        <ul className="flex flex-col gap-2">
+          {dados.map((s) => (
+            <li key={s.id} className="cartao p-4 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-body-lg text-body-lg font-semibold">{fmtData(s.data)} · {s.responsavel}{s.telefone ? ` · ${s.telefone}` : ''}</p>
+                {s.ocorrencias ? <p className="font-body-md text-body-md whitespace-pre-line break-words mt-1">{s.ocorrencias}</p> : <p className="font-body-md text-body-md text-on-surface-variant">Sem ocorrências registradas.</p>}
+                <p className="font-label-md text-label-md text-on-surface-variant mt-1">Atualizado por {s.registradoPor} em {fmtDataHora(s.atualizadoEm)}</p>
+              </div>
+              {opera && <button type="button" className="btn-icone shrink-0" aria-label={`Editar sobreaviso de ${fmtData(s.data)}`} onClick={() => editar(s)}><Icone nome="edit" /></button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Modal aberto={!!form} titulo="Sobreaviso" onFechar={() => setForm(null)} largura="max-w-2xl"
+        rodape={<><button type="button" className="btn-secundario" onClick={() => setForm(null)}>Cancelar</button><button type="submit" form="form-sobreaviso" className="btn-primario"><Icone nome="save" /> Salvar</button></>}>
+        {form && (
+          <form id="form-sobreaviso" onSubmit={salvar} className="grid grid-cols-1 sm:grid-cols-3 gap-form-element-gap">
+            <Alerta className="sm:col-span-3">{erroForm}</Alerta>
+            <Campo rotulo="Data *"><CampoData required value={form.data} onChange={(e) => setForm({ ...form, data: e.target.value })} /></Campo>
+            <Campo rotulo="Responsável *" className="sm:col-span-2"><input className="campo" required maxLength={255} value={form.responsavel} onChange={(e) => setForm({ ...form, responsavel: e.target.value })} /></Campo>
+            <Campo rotulo="Telefone" className="sm:col-span-3"><input className="campo" maxLength={30} value={form.telefone} onChange={(e) => setForm({ ...form, telefone: e.target.value })} /></Campo>
+            <Campo rotulo="Ocorrências do plantão" className="sm:col-span-3"><textarea className="campo min-h-[160px]" maxLength={8000} value={form.ocorrencias} onChange={(e) => setForm({ ...form, ocorrencias: e.target.value })} placeholder="Horário e o que aconteceu (altas, resgates, faltas, substituições...)" /></Campo>
+          </form>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+/** Fiscalização das custódias: o fiscal entra na escala como PJES. */
+export function Fiscalizacoes() {
+  const perfil = usePerfil();
+  const opera = perfil === 'ADMIN' || perfil === 'OPERADOR';
+  const avisar = useAviso();
+  const [mes, setMes] = useState(mesDe(inicioMesIso()));
+  const { dados, carregando, erro, recarregar } = useDados('/api/fiscalizacoes', { mes: mesIso(mes) });
+  const [form, setForm] = useState(null);
+  const [erroForm, setErroForm] = useState('');
+  const [ocorrencia, setOcorrencia] = useState(null);
+
+  const salvar = async (e) => {
+    e.preventDefault();
+    if (!form.policial) { setErroForm('Escolha o fiscal.'); return; }
+    const r = await api.post('/api/fiscalizacoes', { data: form.data, turno: form.turno, servidorId: form.policial.id, motivo: form.motivo });
+    if (!r.success) { setErroForm(r.message); return; }
+    avisar(r.message);
+    setForm(null);
+    recarregar();
+  };
+
+  return (
+    <>
+      <CabecalhoPagina titulo="Fiscalização" subtitulo="Fiscais das custódias por data, com os locais visitados e o resultado. A fiscalização conta como PJES para o fiscal."
+        acoes={opera && <button type="button" className="btn-primario" onClick={() => { setErroForm(''); setForm({ data: hojeIso(), turno: 'DIA', policial: null, motivo: '' }); }}><Icone nome="add" /> Lançar fiscalização</button>} />
+      <div className="cartao p-4 mb-4"><SeletorMes mes={mes} onChange={setMes} /></div>
+      <Alerta className="mb-4">{erro}</Alerta>
+      <div className="cartao overflow-hidden">
+        {carregando && !dados ? <Carregando /> : !dados?.length ? <Vazio icone="policy" texto="Nenhuma fiscalização neste mês." /> : (
+          <table className="tabela">
+            <thead><tr><th>Data</th><th>Turno</th><th>Fiscal</th><th>Locais e resultado</th><th>Situação</th>{opera && <th />}</tr></thead>
+            <tbody>
+              {dados.map((f) => (
+                <tr key={f.id} className={f.situacao === 'ESCALADO' ? '' : 'opacity-60'}>
+                  <td className="tabular whitespace-nowrap">{fmtData(f.data)}</td>
+                  <td>{rotuloTurno(f.turno)}</td>
+                  <td><span className="font-semibold">{f.policial}</span>{f.matricula && <div className="font-label-md text-label-md text-on-surface-variant">Mat. {f.matricula}</div>}</td>
+                  <td className="max-w-lg break-words whitespace-pre-line">{f.motivo}</td>
+                  <td><SeloEscala item={f} /></td>
+                  {opera && <td className="text-right">{f.situacao === 'ESCALADO' && <button type="button" className="btn-icone" aria-label="Ocorrência" onClick={() => setOcorrencia(f)}><Icone nome="more_vert" /></button>}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <Modal aberto={!!form} titulo="Lançar fiscalização" onFechar={() => setForm(null)} largura="max-w-2xl"
+        rodape={<><button type="button" className="btn-secundario" onClick={() => setForm(null)}>Cancelar</button><button type="submit" form="form-fisc" className="btn-primario"><Icone nome="save" /> Lançar</button></>}>
+        {form && (
+          <form id="form-fisc" onSubmit={salvar} className="grid grid-cols-2 gap-form-element-gap">
+            <Alerta className="col-span-2">{erroForm}</Alerta>
+            <Campo rotulo="Data *"><CampoData required value={form.data} onChange={(e) => setForm({ ...form, data: e.target.value })} /></Campo>
+            <Campo rotulo="Turno *"><select className="campo" value={form.turno} onChange={(e) => setForm({ ...form, turno: e.target.value })}>{TURNOS.map((t) => <option key={t.valor} value={t.valor}>{t.rotulo}</option>)}</select></Campo>
+            <Campo rotulo="Fiscal *" className="col-span-2">
+              <AutoComplete id="fiscal" valor={form.policial} onSelecionar={(p) => setForm({ ...form, policial: p })} buscar={buscarPolicial()} placeholder="Nome ou matrícula"
+                rotuloSelecionado={(p) => `${p.nome}${p.matricula ? ` · Mat. ${p.matricula}` : ''}`}
+                renderItem={(p) => <div><div className="font-semibold">{p.nome}</div><div className="font-label-md text-label-md text-on-surface-variant">{p.matricula ? `Mat. ${p.matricula}` : ''}{p.unidade ? ` · ${p.unidade}` : ''}</div></div>} />
+            </Campo>
+            <Campo rotulo="Locais fiscalizados e resultado *" className="col-span-2"><textarea className="campo min-h-[120px]" required maxLength={1000} value={form.motivo} onChange={(e) => setForm({ ...form, motivo: e.target.value })} placeholder="Ex.: HR e HGV, postos completos; HOF sem o 2º policial na noite" /></Campo>
+          </form>
+        )}
+      </Modal>
+      <Ocorrencia item={ocorrencia} onFechar={() => setOcorrencia(null)} onSalvo={recarregar} />
+    </>
+  );
+}
+
