@@ -8,6 +8,7 @@ import { useDados } from '@seap/lib/useDados';
 import { SeloEscala, TIPOS_EVENTO, descreverEvento, isoMais, rotuloPlantao, rotuloTurno } from '../../lib/custodia';
 import { SeletorPeriodo, descreverPeriodo, periodoInicial } from '../../lib/periodo';
 import { pluralModalidade, useModalidades } from '../../lib/modalidades';
+import { CalendarioPlantao } from '../../lib/informativo';
 
 const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const diaSemana = (iso) => SEMANA[new Date(`${iso}T12:00:00`).getDay()];
@@ -33,7 +34,6 @@ function CartaoEscala({ e, acao }) {
 export function PortalInicio() {
   const avisar = useAviso();
   const { dados: d, carregando, erro, recarregar } = useDados('/api/portal/inicio');
-  const plantao = useDados('/api/portal/sobreaviso').dados;
   const avisos = useDados('/api/portal/avisos', { pageSize: 3 }).dados;
   const vagas = useDados('/api/portal/vagas').dados;
   const [setor, setSetor] = useState(null);
@@ -112,13 +112,7 @@ export function PortalInicio() {
           </ul>
         </section>
       )}
-      {plantao && (
-        <section className="cartao p-padding-card mb-gutter-grid flex items-center gap-3">
-          <Icone nome="support_agent" className="text-3xl text-primary" />
-          <div><p className="rotulo">Sobreaviso da Central hoje</p><p className="font-body-lg text-body-lg font-semibold">{plantao.responsavel}</p>
-            {plantao.telefone && <a className="font-body-md text-body-md text-primary font-semibold" href={`tel:${plantao.telefone.replace(/\D/g, '')}`}>{plantao.telefone}</a>}</div>
-        </section>
-      )}
+      <div className="mb-gutter-grid"><CalendarioPlantao url="/api/portal/informativo" urlImpressao="/portal/informativo/imprimir" /></div>
       {d.unidadeSupervisor && (
         <Link to="/portal/reforcos" className="cartao p-padding-card flex items-center gap-3 hover:border-primary">
           <Icone nome="group_add" className="text-3xl text-primary" />

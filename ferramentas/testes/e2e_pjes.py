@@ -333,6 +333,24 @@ s,r=call("GET","/api/avisos?busca=FULANO&incluirExcluidos=true",tok=T); ok("avis
 s,r=call("PUT","/api/sobreaviso",{"data":iso(hoje),"responsavel":"PP Antonio Sales","telefone":"81 98888-0000","ocorrencias":"22h: alta no HR, resgate pela UP."},tok=T); ok("registra sobreaviso", r["success"])
 s,r=call("GET","/api/portal/sobreaviso",tok=TP[3]); ok("policial ve o plantao da Central", r["data"]["responsavel"]=="PP Antonio Sales" and r["data"]["ocorrencias"] is None)
 wb=baixar(f"/api/sobreaviso/exportar?de={iso(hoje)}&ate={iso(hoje)}",T); ok("relatorio de sobreaviso", wb["Sobreaviso"].cell(4,2).value=="PP Antonio Sales")
+# ======================= Fase 4: informativo dos plantonistas =======================
+s,r=call("GET","/api/sobreaviso/informativo?mes=2025-03-01",tok=T); dm=r["data"]["dias"]
+ok("rodizio das equipes do informativo de marco/2025", [d["equipe"] for d in dm[:5]]==["B","C","D","A","B"] and len(dm)==31 and dm[0]["fimDeSemana"] and dm[1]["fimDeSemana"] and not dm[2]["fimDeSemana"], str([d["equipe"] for d in dm[:5]]))
+pm4=prox_mes; d1,d2,d3=pm4,pm4+D.timedelta(days=1),pm4+D.timedelta(days=2)
+esc=[{"data":iso(d1),"responsavel":"Carlos Plantonista","telefone":"81 99999-0001"},{"data":iso(d2),"responsavel":"Silvio Plantonista","telefone":"81 99999-0002"},{"data":iso(d3),"responsavel":"carlos plantonista","telefone":None}]
+s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(pm4),"dias":esc},tok=TP[3]); ok("policial nao monta escala de plantonistas", s==403)
+s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(pm4),"dias":esc},tok=T); ok("salva escala de plantonistas do mes", r["success"] and r["data"]==3, r.get("message"))
+s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(pm4),"dias":esc},tok=T); ok("salvar de novo nao altera nada", r["data"]==0)
+s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(pm4),"dias":[{"data":iso(hoje),"responsavel":"X","telefone":None}]},tok=T); ok("dia de outro mes recusado", s==400)
+s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(pm4),"dias":[esc[0],esc[0]]},tok=T); ok("dia repetido recusado", s==400)
+s,r=call("GET",f"/api/portal/informativo?mes={iso(pm4)}",tok=TP[3]); inf=r["data"]
+ok("policial ve o informativo do mes", inf["dias"][0]["responsavel"]=="Carlos Plantonista" and inf["dias"][1]["telefone"]=="81 99999-0002" and inf["dias"][0]["equipe"] in "ABCD")
+ok("plantonistas do mes na ordem, sem repetir", [(p["responsavel"],p["telefone"],p["dias"]) for p in inf["plantonistas"]]==[("Carlos Plantonista","81 99999-0001",2),("Silvio Plantonista","81 99999-0002",1)], str(inf["plantonistas"]))
+s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(pm4),"dias":[{"data":iso(d2),"responsavel":"","telefone":""}]},tok=T); ok("limpa plantonista de dia sem ocorrencias", r["data"]==1)
+s,r=call("GET",f"/api/sobreaviso/informativo?mes={iso(pm4)}",tok=T); ok("dia limpo fica sem plantonista", r["data"]["dias"][1]["responsavel"] is None and r["data"]["dias"][0]["responsavel"]=="Carlos Plantonista")
+s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(hoje),"dias":[{"data":iso(hoje),"responsavel":" ","telefone":None}]},tok=T); ok("dia com ocorrencias nao fica sem plantonista", s==400 and "ocorr" in r["message"], r.get("message"))
+s,r=call("PUT","/api/sobreaviso/mes",{"mes":iso(hoje),"dias":[{"data":iso(hoje),"responsavel":"PP Outro","telefone":"81 1"}]},tok=T)
+s,r=call("GET",f"/api/sobreaviso?de={iso(hoje)}&ate={iso(hoje)}",tok=T); ok("troca de plantonista mantem as ocorrencias", r["data"][0]["responsavel"]=="PP Outro" and r["data"][0]["ocorrencias"].startswith("22h"))
 s,r=call("DELETE",f"/api/usuarios/{oid}",tok=T); ok("exclui operador", r["success"])
 s,r=call("DELETE",f"/api/cadastros/locais/{hid}",tok=T); ok("exclui hospital", r["success"])
 print("FALHAS:", falhas); sys.exit(1 if falhas else 0)

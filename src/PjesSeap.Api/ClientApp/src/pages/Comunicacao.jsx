@@ -81,6 +81,30 @@ export function Sobreaviso() {
   const { dados, carregando, erro, recarregar } = useDados('/api/sobreaviso', { de, ate });
   const [form, setForm] = useState(null);
   const [erroForm, setErroForm] = useState('');
+  const [escala, setEscala] = useState(null);
+  const [erroEscala, setErroEscala] = useState('');
+
+  const abrirEscala = async () => {
+    setErroEscala('');
+    const r = await api.get('/api/sobreaviso/informativo', { mes: de });
+    if (!r.success) { avisar(r.message, 'erro'); return; }
+    setEscala(r.data.dias.map((d) => ({ data: d.data, equipe: d.equipe, fimDeSemana: d.fimDeSemana, responsavel: d.responsavel || '', telefone: d.telefone || '' })));
+  };
+  const mudarDia = (i, campo, valor) => setEscala(escala.map((d, j) => (j === i ? { ...d, [campo]: valor } : d)));
+  // Ao escolher um plantonista já usado no mês, repete o telefone dele.
+  const mudarResponsavel = (i, valor) => {
+    const conhecido = escala.find((d, j) => j !== i && d.responsavel.trim().toLowerCase() === valor.trim().toLowerCase() && d.telefone);
+    setEscala(escala.map((d, j) => (j === i ? { ...d, responsavel: valor, telefone: d.telefone || conhecido?.telefone || '' } : d)));
+  };
+  const salvarEscala = async (e) => {
+    e.preventDefault();
+    const r = await api.put('/api/sobreaviso/mes', { mes: de, dias: escala.map(({ data, responsavel, telefone }) => ({ data, responsavel, telefone })) });
+    if (!r.success) { setErroEscala(r.message); return; }
+    avisar(r.message);
+    setEscala(null);
+    recarregar();
+  };
+  const nomesEscala = escala ? [...new Set(escala.map((d) => d.responsavel.trim()).filter(Boolean))] : [];
 
   const salvar = async (e) => {
     e.preventDefault();
@@ -97,6 +121,8 @@ export function Sobreaviso() {
       <CabecalhoPagina titulo="Sobreaviso" subtitulo="Quem responde pela Central à noite, nos fins de semana e feriados, e o que aconteceu no plantão. O responsável do dia aparece no portal dos policiais."
         acoes={<>
           <button type="button" className="btn-secundario" onClick={() => api.download('/api/sobreaviso/exportar', { de, ate }, `sobreaviso_${mes}.xlsx`)}><Icone nome="download" /> Relatório do mês</button>
+          <a className="btn-secundario" href={`/informativo/imprimir?mes=${de}`} target="_blank" rel="noreferrer"><Icone nome="print" /> Informativo</a>
+          {opera && <button type="button" className="btn-secundario" onClick={abrirEscala}><Icone nome="edit_calendar" /> Escala do mês</button>}
           {opera && <button type="button" className="btn-primario" onClick={() => editar(null)}><Icone nome="add" /> Registrar</button>}
         </>} />
       <div className="cartao p-4 mb-4"><SeletorMes mes={mes} onChange={setMes} /></div>
@@ -127,6 +153,31 @@ export function Sobreaviso() {
           </form>
         )}
       </Modal>
+      <Modal aberto={!!escala} titulo={`Escala de plantonistas · ${mes.split('-').reverse().join('/')}`} onFechar={() => setEscala(null)} largura="max-w-3xl"
+        rodape={<><button type="button" className="btn-secundario" onClick={() => setEscala(null)}>Cancelar</button><button type="submit" form="form-escala-sobreaviso" className="btn-primario"><Icone nome="save" /> Salvar escala</button></>}>
+        {escala && (
+          <form id="form-escala-sobreaviso" onSubmit={salvarEscala} className="flex flex-col gap-2">
+            <Alerta>{erroEscala}</Alerta>
+            <p className="font-body-md text-body-md text-on-surface-variant">Plantonista de cada dia, que aparece no informativo e no portal. As ocorrências já registradas são mantidas. Dia em branco fica sem plantonista.</p>
+            <datalist id="plantonistas-mes">{nomesEscala.map((n) => <option key={n} value={n} />)}</datalist>
+            <div className="max-h-[60vh] overflow-y-auto">
+              <table className="w-full">
+                <thead><tr className="text-left font-label-md text-label-md text-on-surface-variant"><th className="py-1 pr-2">Dia</th><th className="py-1 pr-2">Equipe</th><th className="py-1 pr-2">Plantonista</th><th className="py-1">Telefone</th></tr></thead>
+                <tbody>
+                  {escala.map((d, i) => (
+                    <tr key={d.data}>
+                      <td className={`py-1 pr-2 whitespace-nowrap font-semibold ${d.fimDeSemana ? 'text-error' : ''}`}>{fmtData(d.data).slice(0, 5)} {new Date(`${d.data}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short' })}</td>
+                      <td className="py-1 pr-2">{d.equipe || '—'}</td>
+                      <td className="py-1 pr-2"><input className="campo" list="plantonistas-mes" maxLength={255} aria-label={`Plantonista de ${fmtData(d.data)}`} value={d.responsavel} onChange={(e) => mudarResponsavel(i, e.target.value)} /></td>
+                      <td className="py-1"><input className="campo" maxLength={30} aria-label={`Telefone de ${fmtData(d.data)}`} value={d.telefone} onChange={(e) => mudarDia(i, 'telefone', e.target.value)} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </form>
+        )}
+      </Modal>
     </>
   );
 }
@@ -146,6 +197,30 @@ export function Fiscalizacoes() {
   const { dados, carregando, erro, recarregar } = useDados('/api/fiscalizacoes', { mes: mesIso(mes), modalidade });
   const [form, setForm] = useState(null);
   const [erroForm, setErroForm] = useState('');
+  const [escala, setEscala] = useState(null);
+  const [erroEscala, setErroEscala] = useState('');
+
+  const abrirEscala = async () => {
+    setErroEscala('');
+    const r = await api.get('/api/sobreaviso/informativo', { mes: de });
+    if (!r.success) { avisar(r.message, 'erro'); return; }
+    setEscala(r.data.dias.map((d) => ({ data: d.data, equipe: d.equipe, fimDeSemana: d.fimDeSemana, responsavel: d.responsavel || '', telefone: d.telefone || '' })));
+  };
+  const mudarDia = (i, campo, valor) => setEscala(escala.map((d, j) => (j === i ? { ...d, [campo]: valor } : d)));
+  // Ao escolher um plantonista já usado no mês, repete o telefone dele.
+  const mudarResponsavel = (i, valor) => {
+    const conhecido = escala.find((d, j) => j !== i && d.responsavel.trim().toLowerCase() === valor.trim().toLowerCase() && d.telefone);
+    setEscala(escala.map((d, j) => (j === i ? { ...d, responsavel: valor, telefone: d.telefone || conhecido?.telefone || '' } : d)));
+  };
+  const salvarEscala = async (e) => {
+    e.preventDefault();
+    const r = await api.put('/api/sobreaviso/mes', { mes: de, dias: escala.map(({ data, responsavel, telefone }) => ({ data, responsavel, telefone })) });
+    if (!r.success) { setErroEscala(r.message); return; }
+    avisar(r.message);
+    setEscala(null);
+    recarregar();
+  };
+  const nomesEscala = escala ? [...new Set(escala.map((d) => d.responsavel.trim()).filter(Boolean))] : [];
   const [ocorrencia, setOcorrencia] = useState(null);
 
   const salvar = async (e) => {

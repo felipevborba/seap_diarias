@@ -90,6 +90,17 @@ public class SobreavisoController : ControllerBase
         return this.Sucesso(true, "Sobreaviso registrado.");
     }
 
+    [HttpGet("informativo")]
+    public async Task<IActionResult> Informativo([FromQuery] DateOnly mes) => this.Sucesso(await _svc.InformativoAsync(mes));
+
+    [HttpPut("mes")]
+    [Authorize(Policy = Politicas.Lancamento)]
+    public async Task<IActionResult> SalvarMes([FromBody] SobreavisoMesRequest req)
+    {
+        var n = await _svc.SalvarSobreavisoMesAsync(req);
+        return this.Sucesso(n, n == 0 ? "Nenhuma alteração na escala de plantonistas." : $"Escala de plantonistas salva ({n} dia(s) alterado(s)).");
+    }
+
     [HttpGet("exportar")]
     public async Task<IActionResult> Exportar([FromQuery] DateOnly de, [FromQuery] DateOnly ate)
         => File(await _svc.SobreavisoExcelAsync(de, ate), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"sobreaviso_{de:yyyyMMdd}_{ate:yyyyMMdd}.xlsx");

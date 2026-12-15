@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PjesSeap.Api.Dados;
 using PjesSeap.Api.Modelos;
 using Seap.Compartilhado.Auditoria;
@@ -11,6 +12,13 @@ public record AvisoRequest(string Texto);
 public record AvisoFiltro(string? Busca, DateOnly? De, DateOnly? Ate, bool IncluirExcluidos = false, int Page = 1, int PageSize = 30);
 public record SobreavisoDto(int Id, DateOnly Data, string Responsavel, string? Telefone, string? Ocorrencias, string? RegistradoPor, DateTime AtualizadoEm);
 public record SobreavisoRequest(DateOnly Data, string Responsavel, string? Telefone, string? Ocorrencias);
+public record SobreavisoDiaRequest(DateOnly Data, string? Responsavel, string? Telefone);
+/// <summary>Escala de plantonistas do mês inteiro; dia sem responsável fica sem plantonista.</summary>
+public record SobreavisoMesRequest(DateOnly Mes, List<SobreavisoDiaRequest> Dias);
+public record InformativoDiaDto(DateOnly Data, string? Equipe, string? Responsavel, string? Telefone, bool FimDeSemana);
+public record PlantonistaDto(string Responsavel, string? Telefone, int Dias);
+/// <summary>Informativo dos plantonistas da Central: calendário do mês com equipe e plantonista de cada dia.</summary>
+public record InformativoDto(DateOnly Mes, List<InformativoDiaDto> Dias, List<PlantonistaDto> Plantonistas, DateTime GeradoEm);
 /// <param name="Modalidade">Modalidade de lançamento avulso; vazia = fiscalização.</param>
 public record FiscalizacaoRequest(DateOnly Data, string Turno, int ServidorId, string Motivo, string? Modalidade = null);
 
@@ -21,9 +29,11 @@ public class ComunicacaoService
     private readonly IUsuarioAtual _usuario;
     private readonly EscalaService _escala;
     private readonly ModalidadesService _modalidades;
+    private readonly ParametrosPjes _p;
 
-    public ComunicacaoService(PjesContext db, IUsuarioAtual usuario, EscalaService escala, ModalidadesService modalidades)
+    public ComunicacaoService(PjesContext db, IUsuarioAtual usuario, EscalaService escala, ModalidadesService modalidades, IOptions<ParametrosPjes> p)
     {
+        _p = p.Value;
         _db = db;
         _usuario = usuario;
         _escala = escala;
@@ -88,6 +98,78 @@ public class ComunicacaoService
         s.RegistradoPor = _usuario.Nome;
         s.AtualizadoEm = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+    }
+
+    /// <summary>Grava a escala de plantonistas do mês de uma vez. Ocorrências já registradas são mantidas;
+    /// um dia só fica sem plantonista se ainda não tiver ocorrências.</summary>
+    public async Task<int> SalvarSobreavisoMesAsync(SobreavisoMesRequest req)
+    {
+        var ini = new DateOnly(req.Mes.Year, req.Mes.Month, 1);
+        var fim = ini.AddMonths(1).AddDays(-1);
+        if (req.Dias is null || req.Dias.Count == 0) throw new RegraNegocioException("Informe os dias do mês.");
+        if (req.Dias.Any(d => d.Data < ini || d.Data > fim)) throw new RegraNegocioException($"Todos os dias devem ser de {ini:MM/yyyy}.");
+        if (req.Dias.GroupBy(d => d.Data).Any(g => g.Count() > 1)) throw new RegraNegocioException("Há dias repetidos na escala.");
+        if (req.Dias.Any(d => (d.Responsavel?.Trim().Length ?? 0) > 255 || (d.Telefone?.Trim().Length ?? 0) > 30))
+            throw new RegraNegocioException("Responsável tem no máximo 255 caracteres e telefone, 30.");
+
+        var existentes = await _db.Sobreavisos.Where(s => s.Data >= ini && s.Data <= fim).ToDictionaryAsync(s => s.Data);
+        var alterados = 0;
+        foreach (var d in req.Dias)
+        {
+            var nome = string.IsNullOrWhiteSpace(d.Responsavel) ? null : d.Responsavel.Trim();
+            var tel = string.IsNullOrWhiteSpace(d.Telefone) ? null : d.Telefone.Trim();
+            existentes.TryGetValue(d.Data, out var s);
+            if (nome is null)
+            {
+                if (s is null) continue;
+                if (s.Ocorrencias is not null)
+                    throw new RegraNegocioException($"O dia {d.Data:dd/MM} já tem ocorrências do plantão: informe o responsável.");
+                _db.Sobreavisos.Remove(s);
+                alterados++;
+                continue;
+            }
+            if (s is not null && s.Responsavel == nome && s.Telefone == tel) continue;
+            s ??= _db.Sobreavisos.Add(new Sobreaviso { Data = d.Data }).Entity;
+            s.Responsavel = nome;
+            s.Telefone = tel;
+            s.RegistradoPor = _usuario.Nome;
+            s.AtualizadoEm = DateTime.UtcNow;
+            alterados++;
+        }
+        await _db.SaveChangesAsync();
+        return alterados;
+    }
+
+    /// <summary>Equipe do plantão da Central na data, pelo rodízio diário a partir da data de referência.</summary>
+    public string? EquipeDoPlantao(DateOnly data)
+    {
+        var equipes = (_p.PlantaoEquipes ?? "").Trim();
+        var pos = equipes.IndexOf((_p.PlantaoReferenciaEquipe ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+        if (equipes.Length == 0 || pos < 0) return null;
+        var n = equipes.Length;
+        var i = ((pos + (data.DayNumber - _p.PlantaoReferenciaData.DayNumber)) % n + n) % n;
+        return equipes[i].ToString();
+    }
+
+    public async Task<InformativoDto> InformativoAsync(DateOnly mes)
+    {
+        var ini = new DateOnly(mes.Year, mes.Month, 1);
+        var fim = ini.AddMonths(1).AddDays(-1);
+        var regs = await _db.Sobreavisos.AsNoTracking().Where(s => s.Data >= ini && s.Data <= fim)
+            .Select(s => new { s.Data, s.Responsavel, s.Telefone }).ToDictionaryAsync(s => s.Data);
+        var dias = new List<InformativoDiaDto>();
+        for (var d = ini; d <= fim; d = d.AddDays(1))
+        {
+            regs.TryGetValue(d, out var r);
+            dias.Add(new InformativoDiaDto(d, EquipeDoPlantao(d), r?.Responsavel, r?.Telefone,
+                d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday));
+        }
+        // Plantonistas na ordem em que aparecem no mês; o telefone é o mais recente informado.
+        var plantonistas = regs.Values.OrderBy(r => r.Data)
+            .GroupBy(r => r.Responsavel, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new PlantonistaDto(g.First().Responsavel, g.LastOrDefault(x => x.Telefone != null)?.Telefone, g.Count()))
+            .ToList();
+        return new InformativoDto(ini, dias, plantonistas, DateTime.UtcNow);
     }
 
     public async Task<byte[]> SobreavisoExcelAsync(DateOnly de, DateOnly ate)

@@ -246,6 +246,9 @@ public class PortalController : ControllerBase
     [HttpGet("sobreaviso")]
     public async Task<IActionResult> Sobreaviso([FromServices] ComunicacaoService com) => this.Sucesso(await com.SobreavisoHojeAsync());
 
+    [HttpGet("informativo")]
+    public async Task<IActionResult> Informativo([FromQuery] DateOnly mes, [FromServices] ComunicacaoService com) => this.Sucesso(await com.InformativoAsync(mes));
+
     [HttpPost("vagas/{id:int}/assumir")]
     public async Task<IActionResult> Assumir(int id)
     {

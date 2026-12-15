@@ -18,6 +18,7 @@ import Modalidades from './pages/Modalidades';
 import Gerencias from './pages/Gerencias';
 import GerencialImpressao from './pages/GerencialImpressao';
 import MapaCustodiasImpressao from './pages/MapaCustodiasImpressao';
+import InformativoImpressao from './pages/InformativoImpressao';
 import RelatoriosPjes from './pages/RelatoriosPjes';
 import { Avisos, Fiscalizacoes, Sobreaviso } from './pages/Comunicacao';
 import { EscalaPublicada, LancarDatas, MinhasEscalas, PortalInicio, Vagas } from './pages/portal/Portal';
@@ -40,6 +41,8 @@ const rotas = [
   { path: '/relatorios/gerencial/imprimir', element: <GerencialImpressao /> },
   { path: '/custodias/mapa/imprimir', element: <MapaCustodiasImpressao /> },
   { path: '/portal/reforcos/imprimir', element: <ReforcosImpressao portal /> },
+  { path: '/informativo/imprimir', element: <InformativoImpressao /> },
+  { path: '/portal/informativo/imprimir', element: <InformativoImpressao portal /> },
   {
     element: <Layout />,
     children: [

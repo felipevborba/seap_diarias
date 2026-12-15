@@ -149,6 +149,12 @@ public class ParametrosPjes
     public int TetoSeapPadrao { get; set; } = 5280;
     /// <summary>Rubrica do PJES no arquivo de frequências enviado à SAD (modelo de 10/11/2026).</summary>
     public int RubricaSad { get; set; } = 146;
+    /// <summary>Data conhecida do rodízio das equipes do plantão da Central (informativo de março/2025: 01/03 = B).</summary>
+    public DateOnly PlantaoReferenciaData { get; set; } = new(2025, 3, 1);
+    /// <summary>Equipe de serviço na data de referência; o rodízio segue A→B→C→D um dia por equipe.</summary>
+    public string PlantaoReferenciaEquipe { get; set; } = "B";
+    /// <summary>Equipes do rodízio, na ordem.</summary>
+    public string PlantaoEquipes { get; set; } = "ABCD";
 }
 
 /// <summary>Aviso do mural oficial da Central. Excluir só marca a exclusão.</summary>

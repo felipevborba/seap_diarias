@@ -6,6 +6,7 @@ import { BarrasHorizontais, Indicador } from '@seap/components/ui/Graficos';
 import { fmtData, fmtMoeda, fmtNumero } from '@seap/lib/formato';
 import { useDados } from '@seap/lib/useDados';
 import { inicioMesIso } from '../lib/custodia';
+import { CalendarioPlantao } from '../lib/informativo';
 
 /** PJES por dia no mês (barras empilhadas simples, sem biblioteca). */
 function PorDia({ dias }) {
@@ -67,6 +68,7 @@ export default function Inicio() {
           </div>
           <Link to="/modalidades" className="block"><Indicador rotulo="Valor dos PJES no mês" valor={fmtMoeda(p.valorTotal)}
             detalhe={p.porModalidade.filter((m) => m.quantidade).map((m) => `${m.rotulo}: ${fmtNumero(m.quantidade)}`).join(' · ') || 'Pelo valor vigente na data de cada PJES'} /></Link>
+          <CalendarioPlantao url="/api/sobreaviso/informativo" urlImpressao="/informativo/imprimir" />
           <PorDia dias={p.porDia} />
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-gutter-grid">
             <BarrasHorizontais titulo="Presos internados por hospital" subtitulo={`${fmtNumero(r.internados)} internados · ${fmtNumero(r.capital)} na capital, ${fmtNumero(r.interior)} no interior`}
