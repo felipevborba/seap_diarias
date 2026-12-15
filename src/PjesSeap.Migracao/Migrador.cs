@@ -21,6 +21,9 @@ public partial class Migrador
     private NpgsqlConnection _cn = null!;
     private NpgsqlTransaction _tx = null!;
     private readonly DateOnly _hoje = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Recife));
+    /// <summary>Custódias (id do legado) que a Central marcou como acompanhadas pela própria unidade: o legado não tem
+    /// essa informação, então a marcação sobrevive à recarga.</summary>
+    private List<int> _pelaUnidade = new();
 
     public Migrador(string conexao, string dados, string relatorios, Action<string> log)
     {
@@ -196,8 +199,8 @@ public partial class Migrador
         _cn = new NpgsqlConnection(_conexao);
         await _cn.OpenAsync();
         _tx = await _cn.BeginTransactionAsync();
-        if (await Escalar<long>("SELECT count(*) FROM comum.schema_versao WHERE modulo = 'PJES' AND script = '006_locais_legado.sql'") == 0)
-            throw new InvalidOperationException("O banco ainda não tem o schema do PJES desta versão (006_locais_legado.sql). Publique a API do PJES antes.");
+        if (await Escalar<long>("SELECT count(*) FROM comum.schema_versao WHERE modulo = 'PJES' AND script = '009_gerencias_mapa.sql'") == 0)
+            throw new InvalidOperationException("O banco ainda não tem o schema do PJES desta versão (009_gerencias_mapa.sql). Publique a API do PJES antes.");
 
         var policiais = await PoliciaisAsync(login, controle, disp, bloqueiosL, fiscalL);
         var locais = await LocaisAsync(controle, custodiasL, cotasL, policiais);
@@ -438,9 +441,13 @@ public partial class Migrador
     {
         var antes = await Consultar(@"SELECT (SELECT count(*) FROM pjes.escala), (SELECT count(*) FROM pjes.escala WHERE legado_id IS NULL),
             (SELECT count(*) FROM pjes.custodia), (SELECT count(*) FROM pjes.custodia WHERE legado_id IS NULL)");
+        _pelaUnidade = (await Consultar("SELECT legado_id FROM pjes.custodia WHERE pela_unidade AND legado_id IS NOT NULL")).Select(r => Convert.ToInt32(r[0])).ToList();
         // TRUNCATE: instantâneo e transacional (o ensaio desfaz). Bloqueia essas tabelas para o PJES em uso até o fim.
         await Executar(@"TRUNCATE pjes.publicacao, pjes.escala, pjes.disponibilidade, pjes.custodia_evento, pjes.custodia, pjes.detento,
-            pjes.bloqueio, pjes.cota, pjes.aviso, pjes.sobreaviso");
+            pjes.bloqueio, pjes.cota, pjes.aviso");
+        // O sobreaviso do legado parou em 2022: o lançado no sistema novo (escala de plantonistas, ocorrências) fica;
+        // só o que veio do legado é trocado.
+        await Executar("DELETE FROM pjes.sobreaviso WHERE legado_id IS NOT NULL");
         var a = antes[0];
         _log($"Movimento anterior removido: {a[0]:N0} escalas ({a[1]:N0} lançadas no sistema novo), {a[2]:N0} custódias ({a[3]:N0} do sistema novo).");
     }
@@ -564,6 +571,11 @@ public partial class Migrador
         await Copiar("pjes.custodia_evento", "custodia_id, tipo, data, descricao, usuario_id, usuario_nome, registrado_em", eventos,
             new[] { NpgsqlDbType.Integer, NpgsqlDbType.Varchar, NpgsqlDbType.Date, NpgsqlDbType.Varchar, NpgsqlDbType.Integer, NpgsqlDbType.Varchar, NpgsqlDbType.TimestampTz });
         await Executar("SELECT setval(pg_get_serial_sequence('pjes.custodia', 'id'), GREATEST((SELECT coalesce(max(id), 0) FROM pjes.custodia), 1))");
+        if (_pelaUnidade.Count > 0)
+        {
+            var n = await Executar("UPDATE pjes.custodia SET pela_unidade = TRUE WHERE legado_id = ANY(@ids)", ("ids", _pelaUnidade.ToArray()));
+            _log($"Custódias acompanhadas pela unidade (marcadas no sistema novo): {n} de {_pelaUnidade.Count} mantidas.");
+        }
         _log($"Custódias: {linhas.Count:N0} ({linhas.Count(l => (string)l[6]! == "INTERNADO")} internados), {eventos.Count:N0} eventos na linha do tempo; " +
              $"{ajustadas} saídas sem data no legado (estimadas, relatório custodias_saida_estimada.tsv).");
         return mapa;
@@ -742,6 +754,9 @@ public partial class Migrador
         var so = sobreaviso.Select(s => (s, d: Data(s["data"]))).Where(x => x.d != null && Texto(x.s["nome"]) != null)
             .GroupBy(x => x.d!.Value).Select(g => new object?[] { g.Key, string.Join(" / ", g.Select(x => Texto(x.s["nome"])).Distinct())[..Math.Min(255, string.Join(" / ", g.Select(x => Texto(x.s["nome"])).Distinct()).Length)],
                 Cortar(string.Join("\n", g.Select(x => Texto(x.s["relatorio"])).Where(t => t != null)) is { Length: > 0 } t ? t : null, 8000), Autor, DateTime.UtcNow, int.Parse(g.First().s["id"]) }).ToList();
+        var lancados = (await Consultar("SELECT data FROM pjes.sobreaviso")).Select(r => r[0] is DateOnly d ? d : DateOnly.FromDateTime((DateTime)r[0]!)).ToHashSet();
+        var mantidos = so.RemoveAll(x => lancados.Contains((DateOnly)x[0]!));
+        if (lancados.Count > 0) _log($"Sobreaviso lançado no sistema novo mantido: {lancados.Count} dia(s) ({mantidos} do legado na mesma data descartado(s)).");
         await Copiar("pjes.sobreaviso", "data, responsavel, ocorrencias, registrado_por, atualizado_em, legado_id", so,
             new[] { NpgsqlDbType.Date, NpgsqlDbType.Varchar, NpgsqlDbType.Varchar, NpgsqlDbType.Varchar, NpgsqlDbType.TimestampTz, NpgsqlDbType.Integer });
 
