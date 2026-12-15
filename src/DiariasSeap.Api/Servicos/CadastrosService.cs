@@ -1,6 +1,7 @@
 using DiariasSeap.Api.Dados;
 using DiariasSeap.Api.Modelos;
 using Microsoft.EntityFrameworkCore;
+using Seap.Compartilhado.Acesso;
 using Seap.Compartilhado.Modelos;
 using Seap.Compartilhado.Respostas;
 

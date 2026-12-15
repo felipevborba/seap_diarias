@@ -55,6 +55,7 @@ public class PoliciaPenal
     public string? NomeSocial { get; set; }
     public string? Cpf { get; set; }
     public string? Matricula { get; set; }
+    public DateOnly? DataNascimento { get; set; }
     public int? StatusTrabalho { get; set; }
     public int? UnidadeId { get; set; }
     public string? Email { get; set; }

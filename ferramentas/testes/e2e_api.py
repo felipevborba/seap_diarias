@@ -6,7 +6,7 @@ def call(m, p, body=None, tok=None, raw=False):
     r=urllib.request.Request(B+p, method=m, data=json.dumps(body).encode() if body is not None else None,
         headers={"Content-Type":"application/json", **({"Authorization":"Bearer "+tok} if tok else {})})
     try:
-        with urllib.request.urlopen(r) as resp:
+        with urllib.request.urlopen(r, timeout=120) as resp:
             d=resp.read(); return resp.status, (d if raw else json.loads(d or b'null'))
     except urllib.error.HTTPError as e:
         d=e.read()
@@ -176,7 +176,7 @@ s,r=call("DELETE",f"/api/cadastros/lotacoes/{uso['id']}",tok=T); ok("nao exclui 
 s,r=call("POST","/api/usuarios",{"nome":"Usuario Novo","cpf":"111.444.777-35","matricula":"999","senha":"abc123","perfil":"OPERADOR"},tok=T); nid=r["data"]; ok("cria usuario", r["success"], r.get("message"))
 s,r=call("PUT",f"/api/usuarios/{nid}",{"nome":"Usuario Editado","cpf":"111.444.777-35","matricula":"998","novaSenha":"nova123","perfil":"CONSULTA"},tok=T); ok("edita usuario", r["success"], r.get("message"))
 s,r=call("POST","/api/auth/login",{"cpf":"11144477735","senha":"nova123"}); ok("login com senha redefinida e perfil novo", s==200 and r["data"]["perfil"]=="CONSULTA")
-s,u=call("GET","/api/usuarios?somenteComAcesso=false&busca=Editado",tok=T); ok("lista marca criado pelas Diarias", u["data"]["items"][0]["criadoPelasDiarias"] is True)
+s,u=call("GET","/api/usuarios?somenteComAcesso=false&busca=Editado",tok=T); ok("lista marca criado pelas Diarias", u["data"]["items"][0]["criadoPeloModulo"] is True)
 s,r=call("DELETE",f"/api/usuarios/{nid}",tok=T); ok("exclui usuario criado pelas Diarias", r["success"] and r["data"]["removidoDoBanco"] is True, r.get("message"))
 s,r=call("POST","/api/auth/login",{"cpf":"11144477735","senha":"nova123"}); ok("excluido nao entra mais", s==401)
 s,r=call("DELETE",f"/api/usuarios/{outro['id']}",tok=T); ok("usuario da Carteira: so remove o acesso", r["success"] and r["data"]["removidoDoBanco"] is False, r.get("message"))

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import api from '../api';
-import { usePerfil } from '../components/layout/Layout';
-import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Vazio, useAviso } from '../components/ui';
-import { SeletorMunicipio } from '../components/ui/Seletores';
+import api from '@seap/api';
+import { usePerfil } from '@seap/components/layout/Layout';
+import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Vazio, useAviso } from '@seap/components/ui';
+import { SeletorMunicipio } from '@seap/components/ui/Seletores';
 import { useDados } from '../lib/useDados';
 
 export default function Regioes() {

@@ -4,7 +4,8 @@ import forms from '@tailwindcss/forms';
 export default {
   content: [
     "./src/**/*.{js,jsx,ts,tsx}",
-    "./index.html"
+    "./index.html",
+    "../../Seap.Web/**/*.{js,jsx}"
   ],
   darkMode: "class",
   theme: {

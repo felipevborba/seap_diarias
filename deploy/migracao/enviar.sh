@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # Envia o migrador + a extração do legado ao servidor da SEAP e roda a migração LÁ (ao lado do banco),
 # sem depender da VPN durante a gravação. Requer VPN só para o envio e para iniciar.
+# Monte o pacote antes com deploy/migracao/empacotar.sh (Diárias ou PJES).
 #
-#   deploy/migracao/enviar.sh              # envia e roda o ENSAIO (desfaz no final)
-#   deploy/migracao/enviar.sh confirmar    # roda de verdade (grava) — pacote já enviado é reaproveitado
-#   deploy/migracao/enviar.sh status       # mostra o log da última execução
+#   deploy/migracao/enviar.sh              # Diárias: envia e roda o ENSAIO (desfaz no final)
+#   SISTEMA=pjes deploy/migracao/enviar.sh # PJES
+#   ... enviar.sh confirmar                # roda de verdade (grava) — pacote já enviado é reaproveitado
+#   ... enviar.sh status                   # mostra o log da última execução
 #
 # O pacote vai em partes de 2 MB: se a VPN cair, rode de novo e ele continua de onde parou.
 # A migração roda em segundo plano no servidor (nohup): se o SSH cair, ela segue; rode "status" para ver.
 set -euo pipefail
 RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
-PACOTE="${PACOTE:-$RAIZ/../publish/migracao-pacote/pacote.tgz}"
+SISTEMA="${SISTEMA:-diarias}"
+PACOTE="${PACOTE:-$RAIZ/../publish/migracao-$SISTEMA/pacote.tgz}"
 HOST="${HOST:-10.238.118.252}"
 PORT="${PORT:-7654}"
 SSH_USER="${SSH_USER:-interagi}"
-STAGING="${STAGING:-/var/diarias-migracao}"
+STAGING="${STAGING:-/var/$SISTEMA-migracao}"
 MODO="${1:-ensaio}"
 case "$MODO" in ensaio|confirmar|status) ;; *) echo "Uso: $0 [ensaio|confirmar|status]"; exit 2;; esac
 
@@ -36,7 +39,7 @@ echo ">> Conectando em $SSH_USER@$HOST:$PORT (pode pedir a senha do sudo para pr
 ssh -t "${SSH_OPTS[@]}" "$SSH_USER@$HOST" \
   "[ -w '$STAGING' ] || { sudo mkdir -p '$STAGING' && sudo chown $SSH_USER: '$STAGING'; }; mkdir -p '$STAGING/partes'; df -h '$STAGING' | tail -1"
 
-if remoto "[ -f '$STAGING/pacote.sha' ] && [ \"\$(cat '$STAGING/pacote.sha')\" = '$SHA' ] && [ -x '$STAGING/app/DiariasSeap.Migracao' ]"; then
+if remoto "[ -f '$STAGING/pacote.sha' ] && [ \"\$(cat '$STAGING/pacote.sha')\" = '$SHA' ] && [ -f '$STAGING/app/MIGRADOR' ]"; then
   echo ">> Pacote já está no servidor (mesmo conteúdo), não reenviado."
 else
   PARTES="$(mktemp -d -t diarias-mig)"

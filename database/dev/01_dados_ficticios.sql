@@ -19,4 +19,6 @@ INSERT INTO policia_penal (nome, cpf, matricula, status_trabalho, unidade_id) VA
   ('Helena Maria Tavares','35030564160','250259',2,(SELECT id FROM unidade ORDER BY id OFFSET 0 LIMIT 1)),
   ('Igor Batista Wanderley','39537672409','250296',2,(SELECT id FROM unidade ORDER BY id OFFSET 1 LIMIT 1)),
   ('Juliana Correia Brandão','23884969692','250333',0,(SELECT id FROM unidade ORDER BY id OFFSET 2 LIMIT 1));
+-- Data de nascimento fictícia (primeiro acesso do policial ao portal do PJES): 1/1/1980 + id dias.
+UPDATE policia_penal SET data_nascimento = DATE '1980-01-01' + id WHERE data_nascimento IS NULL;
 COMMIT;

@@ -4,6 +4,7 @@ node_modules/
 dist/
 # Build da SPA gerado pelo publish/dev (fonte fica em ClientApp)
 src/DiariasSeap.Api/wwwroot/
+src/PjesSeap.Api/wwwroot/
 .DS_Store
 *.user
 .vs/

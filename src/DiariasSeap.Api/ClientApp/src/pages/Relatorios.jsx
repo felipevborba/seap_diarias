@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import CampoData from '../components/ui/CampoData';
-import api from '../api';
-import { Alerta, CabecalhoPagina, Carregando, Icone, Paginacao, Vazio, useAviso } from '../components/ui';
-import { SeletorMunicipio } from '../components/ui/Seletores';
-import { Indicador } from '../components/ui/Graficos';
+import CampoData from '@seap/components/ui/CampoData';
+import api from '@seap/api';
+import { Alerta, CabecalhoPagina, Carregando, Icone, Paginacao, Vazio, useAviso } from '@seap/components/ui';
+import { SeletorMunicipio } from '@seap/components/ui/Seletores';
+import { Indicador } from '@seap/components/ui/Graficos';
 import { SITUACOES, SeloSituacao } from '../components/ui/Situacao';
 import { VINCULOS, fmtCpf, fmtData, fmtDataUtcLocal, fmtMoeda, fmtNumero } from '../lib/formato';
 import { useDados, useRegioes, useTipos, useUnidades } from '../lib/useDados';

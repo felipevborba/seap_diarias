@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import api from '../api';
-import { Permitido } from '../components/layout/Layout';
-import { Alerta, CabecalhoPagina, Carregando, Icone, Modal, Selo, useAviso } from '../components/ui';
+import api from '@seap/api';
+import { Permitido } from '@seap/components/layout/Layout';
+import { Alerta, CabecalhoPagina, Carregando, Icone, Modal, Selo, useAviso } from '@seap/components/ui';
 import { SeloSituacao } from '../components/ui/Situacao';
 import { fmtCpf, fmtData, fmtDataHora, fmtMoeda, fmtNumero } from '../lib/formato';
 import { useDados } from '../lib/useDados';

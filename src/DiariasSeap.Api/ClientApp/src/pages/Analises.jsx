@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import CampoData from '../components/ui/CampoData';
+import CampoData from '@seap/components/ui/CampoData';
 import { Link, useSearchParams } from 'react-router-dom';
-import api from '../api';
-import { Alerta, CabecalhoPagina, Carregando, Icone, Vazio, useAviso } from '../components/ui';
-import { Indicador } from '../components/ui/Graficos';
+import api from '@seap/api';
+import { Alerta, CabecalhoPagina, Carregando, Icone, Vazio, useAviso } from '@seap/components/ui';
+import { Indicador } from '@seap/components/ui/Graficos';
 import { COR_SERIE, ColunasSerie, CurvaAbc, SeloClasse, fmtCompacto } from '../components/ui/GraficosAnalise';
 import { SeloSituacao } from '../components/ui/Situacao';
 import { fmtCpf, fmtData, fmtMoeda, fmtNumero } from '../lib/formato';

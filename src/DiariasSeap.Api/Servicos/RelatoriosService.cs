@@ -33,9 +33,6 @@ public record SerieDto(string Rotulo, decimal Valor, int Quantidade);
 public record DashboardDto(RelatorioTotaisDto Totais, List<SerieDto> PorRegiao, List<SerieDto> PorTipo, List<SerieDto> PorDestino,
     List<SerieDto> PorUnidade, List<SerieDto> PorOrigem, decimal ValorPassagens, int Passagens);
 
-public record AuditoriaFiltro(string? Entidade, string? Usuario, DateOnly? DataInicio, DateOnly? DataFim, int Page = 1, int PageSize = 50);
-public record AuditoriaDto(long Id, string Entidade, string EntidadeId, string RaizEntidade, string RaizId, string Acao,
-    string? UsuarioNome, DateTime DataHora, JsonElement Alteracoes, string? ServidorMatricula, string? ServidorCpf);
 
 /// <summary>
 /// Relatórios por item de diária (uma linha por período × tipo, ex.: "2 Integrais" e "1 Parcial" da mesma viagem).
@@ -412,38 +409,5 @@ public class RelatoriosService
         static List<SerieDto> Top(List<SerieDto> l, int n = int.MaxValue) => l.OrderByDescending(s => s.Valor).Take(n).ToList();
         return new DashboardDto(totais, Top(porRegiao), Top(porTipo), Top(porDestino, 10), Top(porUnidade, 10), Top(porOrigem, 10),
             passagens?.Valor ?? 0, passagens?.Qtd ?? 0);
-    }
-
-    // ------------------------------------------------------------------ auditoria geral
-
-    public async Task<PagedResult<AuditoriaDto>> AuditoriaAsync(AuditoriaFiltro f)
-    {
-        var (page, pageSize) = PagedResult<AuditoriaDto>.Normalizar(f.Page, f.PageSize);
-        var q = _db.Auditoria.AsNoTracking().Where(a => a.Modulo == DiariasContext.Modulo);
-        if (!string.IsNullOrWhiteSpace(f.Entidade)) q = q.Where(a => a.Entidade == f.Entidade || a.RaizEntidade == f.Entidade);
-        if (!string.IsNullOrWhiteSpace(f.Usuario)) q = q.Where(a => EF.Functions.ILike(a.UsuarioNome ?? "", $"%{f.Usuario.Trim()}%"));
-        if (f.DataInicio.HasValue)
-        {
-            var ini = f.DataInicio.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime();
-            q = q.Where(a => a.DataHora >= ini);
-        }
-        if (f.DataFim.HasValue)
-        {
-            var fim = f.DataFim.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime();
-            q = q.Where(a => a.DataHora < fim);
-        }
-
-        var total = await q.CountAsync();
-        var itens = await q.OrderByDescending(a => a.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        // Registros de servidor mostram matrícula ou CPF (o número interno não diz quem é).
-        var idsServidor = itens.Where(a => a.Entidade == "servidor").Select(a => int.TryParse(a.EntidadeId, out var n) ? n : 0).Distinct().ToList();
-        var servidores = await _db.Servidores.AsNoTracking().Where(s => idsServidor.Contains(s.Id))
-            .Select(s => new { s.Id, s.Matricula, s.Cpf }).ToDictionaryAsync(s => s.Id.ToString());
-        return new PagedResult<AuditoriaDto>(itens.Select(a =>
-        {
-            var servidor = a.Entidade == "servidor" ? servidores.GetValueOrDefault(a.EntidadeId) : null;
-            return new AuditoriaDto(a.Id, a.Entidade, a.EntidadeId, a.RaizEntidade, a.RaizId, a.Acao, a.UsuarioNome, a.DataHora,
-                JsonDocument.Parse(a.Alteracoes).RootElement.Clone(), servidor?.Matricula, servidor?.Cpf);
-        }).ToList(), page, pageSize, total);
     }
 }

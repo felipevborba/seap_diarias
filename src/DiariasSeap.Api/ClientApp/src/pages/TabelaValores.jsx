@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import CampoData from '../components/ui/CampoData';
-import api from '../api';
-import { usePerfil } from '../components/layout/Layout';
-import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Selo, Vazio, useAviso } from '../components/ui';
+import CampoData from '@seap/components/ui/CampoData';
+import api from '@seap/api';
+import { usePerfil } from '@seap/components/layout/Layout';
+import { Alerta, CabecalhoPagina, Campo, Carregando, Icone, Modal, Selo, Vazio, useAviso } from '@seap/components/ui';
 import { CLASSES_BENEFICIARIO, FAIXAS_DESTINO, VINCULOS, fmtData, fmtMoeda, hojeIso, rotuloFaixa } from '../lib/formato';
 
 /** Matriz no formato do Anexo do decreto: classes × integral/parcial nas linhas, faixas de destino nas colunas. */
