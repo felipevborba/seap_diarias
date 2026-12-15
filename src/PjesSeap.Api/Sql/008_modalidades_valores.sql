@@ -33,7 +33,8 @@ ALTER TABLE pjes.escala DROP CONSTRAINT escala_evento_ck;
 ALTER TABLE pjes.escala ADD CONSTRAINT escala_evento_ck CHECK (
     (tipo = 'CUSTODIA' AND custodia_id IS NOT NULL AND local_id IS NOT NULL)
     OR (tipo = 'APRESENTACAO' AND local_id IS NOT NULL)
-    OR (tipo = 'REFORCO' AND unidade_id IS NOT NULL AND servidor_id IS NOT NULL AND tipo_reforco IS NOT NULL)
+    -- Reforço do legado pode vir só com o local (006_locais_legado): manter a regra afrouxada.
+    OR (tipo = 'REFORCO' AND (unidade_id IS NOT NULL OR local_id IS NOT NULL) AND servidor_id IS NOT NULL AND tipo_reforco IS NOT NULL)
     OR (tipo NOT IN ('CUSTODIA', 'APRESENTACAO', 'REFORCO') AND servidor_id IS NOT NULL));
 
 -- Valor do PJES por vigência. Modalidade nula = valor geral; um valor da modalidade, quando houver, prevalece sobre
