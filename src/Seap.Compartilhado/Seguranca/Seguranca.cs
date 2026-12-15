@@ -93,17 +93,26 @@ public class TokenService
     public TokenService(IOptions<JwtOptions> opt) => _opt = opt.Value;
 
     public (string Token, DateTime Expira) Gerar(Usuario usuario, string modulo, string perfil)
+        => Gerar(usuario.Id.ToString(), usuario.Nome, usuario.Matricula, usuario.Documento, modulo, perfil);
+
+    /// <summary>
+    /// Token para identidades que não são usuários da Carteira (ex.: policial no portal do PJES). O identificador não
+    /// numérico faz o usuário logado (auditoria, telas de usuários) ficar nulo, como deve.
+    /// </summary>
+    public (string Token, DateTime Expira) Gerar(string id, string? nome, string? matricula, string? cpf, string modulo, string perfil,
+        IEnumerable<Claim>? extras = null)
     {
         var expira = DateTime.UtcNow.AddHours(_opt.ExpiracaoHoras);
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, usuario.Id.ToString()),
-            new(ClaimTypes.Name, usuario.Nome ?? ""),
-            new(ClaimsSeap.Matricula, usuario.Matricula ?? ""),
-            new(ClaimsSeap.Cpf, usuario.Documento ?? ""),
+            new(ClaimTypes.NameIdentifier, id),
+            new(ClaimTypes.Name, nome ?? ""),
+            new(ClaimsSeap.Matricula, matricula ?? ""),
+            new(ClaimsSeap.Cpf, cpf ?? ""),
             new(ClaimsSeap.Modulo, modulo),
             new(ClaimTypes.Role, perfil)
         };
+        if (extras != null) claims.AddRange(extras);
         var token = new JwtSecurityToken(_opt.Issuer, _opt.Audience, claims, expires: expira,
             signingCredentials: new SigningCredentials(_opt.Chave(), SecurityAlgorithms.HmacSha256));
         return (new JwtSecurityTokenHandler().WriteToken(token), expira);
